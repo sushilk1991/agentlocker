@@ -203,3 +203,17 @@
 - Live HTTP probes returned empty Pingora 500 responses for the locker, including health and API paths, and for unrelated example.com and cloudflare.com URLs. HTTPS locker health and the app returned 200 from Cloudflare. This environment's HTTP probe cannot establish a deployed Worker exception or verify that the local change resolves the live Pingora response. No application exception producing that response was confirmed. Deployed verification remains open.
 - Checks: `npm run typecheck`, focused owner HTTP tests **9/9**, `npm test` **414/414 across 23 files** (267.34 s, including **88 browser checks**), and `git diff --check` passed. One workerd broken-pipe warning occurred during a passing browser test; no test failed or needed a rerun. Kept `fileParallelism: false`; test runtimes and browsers were disposed.
 - No schema or MCP tool changes. No deployment, push, or commit. Other release gaps remain unchanged.
+
+## Phase 0 design spec: Drive for Agents (18 Dec 2026)
+- Added `DESIGN.md`. It covers the five surfaces (Files, Agents, Activity, ⌘K Search, Settings), the share sheet, the one-screen landing page, the visual system with light and dark tokens mapped onto the existing CSS variables, the hard constraints, the "subtract first" decisions, and the access model (§9). §9 is the source of truth for later chunks.
+- The access model adds allow and deny rules on folders or exact files, file locks for every agent, and deny always wins. Canonical paths are unchanged: reject, never repair. A permission failure returns 403 `access_denied`, decided before any file lookup. A single evaluator in `src/access.ts` will also run as the commit guard inside D1 batches. There is no caching.
+- Proposed migration 0005 (SQL in DESIGN.md §9.11; the file is not created yet). It adds the `access_rules` table, copies `folder_grants` and renames the old table so stale reads fail closed, widens `approval_rules` with root delete/replace rows for existing lockers only, adds `settings.keys_enabled`, and sets schema 5.
+- Verification: a throwaway Miniflare D1 prototype, kept outside the repo, ran the exact 0005 SQL after the real 0001–0004 migrations.
+  - 8,370 legacy-versus-new decisions: 0 mismatches.
+  - 53,832 SQL-evaluator and list-filter checks against the pure reference evaluator: 0 mismatches.
+  - 10 schema-constraint violations: all rejected.
+  - A second seed passed.
+  - A mutant that drops the segment-boundary check produced 613 mismatches, which shows the harness catches that bug.
+- Docs only. No application code, schema, tests, push or deployment changed. `git diff --check` passed.
+- Next chunks: migration 0005 plus `src/access.ts` and the call-site moves (DESIGN.md §9.15), the property and migration tests, the 403 contract update, the share API, and then the UI surfaces.
+- Open owner decisions are in DESIGN.md §10: token lifetime, reader dependencies, history default, and the product name.
