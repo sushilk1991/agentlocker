@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { childPath, parseTable, parseTree, sortedRows } from '../web/src/viewers/data-model';
+import { childPath, numericColumns, parseTable, parseTree, sortedRows } from '../web/src/viewers/data-model';
 
 describe('delimited text viewer', () => {
  it('reads quoted delimiters, embedded newlines, escaped quotes and a terminal empty field', () => {
@@ -29,6 +29,10 @@ describe('delimited text viewer', () => {
   expect(sortedRows(rows, null)).toBe(rows);
   expect(rows[0]).toEqual(['10']);
  });
+ it('right-aligns a column only when every filled cell is a number', () => {
+  expect(numericColumns([['North', '18', '', '07:40'], ['West', ' -2.5e3 ', '', '06:30'], ['Gull', '', '']], 5))
+   .toEqual([false, true, false, false, false]);
+ });
 });
 
 describe('JSON viewer', () => {
@@ -41,6 +45,13 @@ describe('JSON viewer', () => {
   expect(() => parseTree('9007199254740993')).toThrow(TypeError);
   expect(() => parseTree('['.repeat(100) + ']'.repeat(100))).toThrow(RangeError);
   expect(() => parseTree(JSON.stringify(Array(10_000).fill('')))).toThrow(RangeError);
+ });
+ it('falls back instead of showing a decimal, an underflow or -0 differently from the file', () => {
+  for (const source of ['{"amount": 0.10000000000000000001}', '[1.5e-400]', '[-0]', '[1e400]']) {
+   expect(() => parseTree(source)).toThrow(TypeError);
+  }
+  expect(parseTree('[1.0, 1e2, 2.50, 0.000001, 2.5E-7, -3.25e-7, 0.0, 123456789012.5]'))
+   .toEqual([1, 100, 2.5, 0.000001, 2.5e-7, -3.25e-7, 0, 123456789012.5]);
  });
  it('distinguishes array indices from numeric properties and quotes special keys', () => {
   expect(childPath(childPath(childPath('$', 'items'), 0), 'name')).toBe('$.items[0].name');

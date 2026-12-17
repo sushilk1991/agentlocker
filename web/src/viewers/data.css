@@ -9,12 +9,17 @@
 }
 .data-toolbar p { margin-right: auto; }
 .data-toolbar .button { padding-inline: 8px; }
+/* Align the first text button's label with the frame below it. */
+.data-toolbar > .button:first-child { margin-inline-start: -8px; }
 .csv-scroll, .json-tree {
- max-height: max(280px, 58dvh);
- overflow: auto;
  border: 1px solid var(--border);
  border-radius: 6px;
 }
+/* The table scrolls inside its frame to keep the header sticky. The JSON
+   tree is bounded at 2,000 nodes and scrolls with the page, like Markdown. */
+.csv-scroll { max-height: max(280px, 58dvh); overflow: auto; }
+@media (max-width: 850px) { .csv-scroll { max-height: max(280px, 100dvh - 200px); } }
+.json-tree { overflow-x: auto; }
 .csv-scroll :focus-visible, .json-tree :focus-visible { outline-offset: -2px; }
 .csv-table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; text-align: start; }
 .csv-table th, .csv-table td {
@@ -45,6 +50,8 @@
 .csv-table th button bdi { max-width: 28ch; }
 .csv-table th button svg { color: var(--muted); margin-left: auto; }
 .csv-table th[aria-sort]:not([aria-sort=none]) { background: var(--wash); }
+.csv-table .numeric { text-align: end; font-variant-numeric: tabular-nums; }
+.csv-table th.numeric button { flex-direction: row-reverse; text-align: end; }
 .csv-table tr:last-child td { border-bottom: 0; }
 .csv-table tbody tr:hover, .csv-table th button:hover { background: var(--wash); }
 
@@ -53,6 +60,7 @@
 .json-row, .json-toggle, .json-actions, .json-actions button { display: flex; align-items: center; }
 .json-row { min-height: 32px; min-width: 220px; border-radius: 4px; }
 .json-row:hover, .json-row:focus-within { background: var(--wash); }
+.json-row:focus-visible { outline-offset: -2px; }
 .json-row > bdi, .json-toggle { min-width: 0; }
 .json-key { margin-left: 28px; }
 .json-toggle { gap: 8px; padding-left: 4px; min-height: 32px; text-align: start; }
@@ -61,13 +69,12 @@
 .json-string { color: color-mix(in srgb, var(--foreground) 55%, #39835d); }
 .json-number { color: color-mix(in srgb, var(--foreground) 50%, var(--warning)); }
 .json-boolean { color: color-mix(in srgb, var(--foreground) 50%, #8067a2); }
-.json-actions { margin-left: auto; opacity: 0; }
-.json-row:hover .json-actions, .json-row:focus-within .json-actions { opacity: 1; }
+/* One row's actions at a time. Touch reveals them on the tapped row, so a
+   hidden button can't copy by accident and the tree is not a wall of icons. */
+.json-actions { margin-left: auto; opacity: 0; pointer-events: none; }
+.json-row:hover .json-actions, .json-row:focus-within .json-actions { opacity: 1; pointer-events: auto; }
 .json-actions button { justify-content: center; width: 32px; height: 32px; color: var(--muted); }
 .json-actions button:hover { color: var(--foreground); }
-@media (hover: none) {
- .json-actions { opacity: 1; }
-}
 @media (pointer: coarse) {
  .json-tree ul { padding-left: 4px; margin-left: 8px; }
  .json-toggle, .json-actions button, .csv-table th button { min-width: 44px; min-height: 44px; }

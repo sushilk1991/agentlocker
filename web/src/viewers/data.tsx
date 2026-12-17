@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
 import { reveal } from '../lib/review-diff';
 import { useSession } from '../lib/session';
-import { childPath, parseTable, parseTree, sortedRows, type Sort } from './data-model';
+import { childPath, numericColumns, parseTable, parseTree, sortedRows, type Sort } from './data-model';
 import './data.css';
 
 function fallback(error: unknown) {
@@ -27,6 +27,7 @@ export function CsvViewer({text, tsv}: {text: string; tsv: boolean}) {
   } catch (error) {return fallback(error);}
  }, [text, tsv]);
  const rows = useMemo(() => typeof data === 'string' ? [] : sortedRows(data.rows, sort), [data, sort]);
+ const numeric = useMemo(() => typeof data === 'string' ? [] : numericColumns(data.rows, data.head.length), [data]);
  if (typeof data === 'string') return <RawData text={text} message={data} />;
  if (!data.head.length) return <p>This table is empty.</p>;
  const perPage = Math.min(100, Math.floor(3000 / data.head.length)), first = page * perPage;
@@ -53,11 +54,11 @@ export function CsvViewer({text, tsv}: {text: string; tsv: boolean}) {
     <thead><tr>{data.head.map((name, column) => {
      const order = sort?.column === column ? sort.direction : 'none';
      const Icon = order === 'ascending' ? ArrowUp : order === 'descending' ? ArrowDown : ArrowUpDown;
-     return <th key={column} scope="col" aria-sort={order}><button onClick={() => toggle(column)}>
+     return <th key={column} scope="col" aria-sort={order} className={numeric[column] ? 'numeric' : undefined}><button onClick={() => toggle(column)}>
       <bdi>{reveal(name)}</bdi><Icon size={14} aria-hidden /></button></th>;
     })}</tr></thead>
     <tbody key={page}>{rows.slice(first, first + perPage).map((row, index) => <tr key={index}>
-     {data.head.map((_, column) => <td key={column}><bdi>{reveal((row[column] ?? '').replaceAll('\r\n', '\n'))}</bdi></td>)}
+     {data.head.map((_, column) => <td key={column} className={numeric[column] ? 'numeric' : undefined}><bdi>{reveal((row[column] ?? '').replaceAll('\r\n', '\n'))}</bdi></td>)}
     </tr>)}</tbody>
    </table>
   </div>
@@ -95,7 +96,7 @@ function JsonNode({label, value, path, levels}: {label: string; value: unknown; 
   } catch {if (api.active) toast.error('Clipboard unavailable.');}
  }
  return <li>
-  <div className="json-row">
+  <div className="json-row" tabIndex={-1}>
    {children?.length ? <button className="json-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
     {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}<bdi>{key}</bdi>
    </button> : <bdi className="json-key">{key}</bdi>}

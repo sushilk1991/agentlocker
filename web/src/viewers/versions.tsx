@@ -11,6 +11,7 @@ import { ImageComparison } from './image';
 
 const PdfComparison = lazy(() => import('./pdf').then(module => ({default: module.PdfComparison})));
 const label = (r: FileRevision) => 'v' + r.version;
+const when = (time: number) => new Date(time).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
 
 function TextDiff({before, after}: {before: Uint8Array; after: Uint8Array}) {
  const lines = useMemo(() => unified(before, after), [before, after]);
@@ -70,7 +71,7 @@ export default function Versions({file, revisions, more, busy, modal, restore, d
      {!!r.current && <Badge variant="secondary"><Check size={12} />Current</Badge>}
      {!!r.restored && <Badge variant="secondary"><RotateCcw size={12} />Restored</Badge>}
     </span>
-    <time dateTime={new Date(r.published_at).toISOString()} title={stamp(r.published_at)}>{new Date(r.published_at).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})}</time>
+    <time dateTime={new Date(r.published_at).toISOString()} title={stamp(r.published_at)}>{when(r.published_at)}</time>
     <span>{delta(r.delta)}</span>
    </button>)}
    {more && <Button variant="ghost" onClick={more}>More versions</Button>}
@@ -84,6 +85,8 @@ export default function Versions({file, revisions, more, busy, modal, restore, d
    <Button variant="ghost" title="Download revision" aria-label="Download revision" disabled={busy} onClick={() => download(version.revision)}><Download size={16} /></Button>
   </div>
   {other ? <Comparison key={other.revision + version.revision} file={file} left={other} right={version} /> : <p>This is the only retained version.</p>}
-  <p className="deadline">Restore deadline: {deadline ? stamp(deadline) : 'None while current'}</p>
+  {deadline !== null && <p className="deadline">{deadline > Date.now() ?
+   <>Restorable until <time dateTime={new Date(deadline).toISOString()} title={stamp(deadline)}>{when(deadline)}</time></> :
+   'No longer restorable.'}</p>}
  </section>;
 }

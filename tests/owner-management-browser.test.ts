@@ -172,7 +172,7 @@ describe.each(browserMatrix)('React owner management at $width px in $theme with
   await ui(page.locator('#notice')).toContainText('File saved.');
   await card.getByRole('button', {name: 'View raw'}).click(); await ui(card).toContainText(digest); const second = (await f.db.prepare('SELECT current_revision_id FROM files WHERE path=?').bind(path).first<any>()).current_revision_id;
   expect(writes[1]['if-match']).toBe('"' + first + '"'); expect(writes[1]['x-confirm-content-sha256']).toBe(digest);
-  await card.getByRole('button', {name: /versions?/i}).click(); await ui(page.locator('#file-history')).toContainText('Restore deadline:');
+  await card.getByRole('button', {name: /versions?/i}).click(); await ui(page.locator('#file-history .version-row').first()).toContainText('Current');
   await (await fileAction('Delete file')).click(); await page.getByRole('alertdialog').getByRole('button', {name: 'Cancel', exact: true}).click(); expect(deletes).toHaveLength(0);
   await (await fileAction('Delete file')).click(); await confirm(); await ui(page.locator('#notice')).toContainText('File deleted');
   expect(deletes[0]['if-match']).toBe('"' + second + '"'); expect(deletes[0]['x-confirm-revision']).toBe(second); await ui(card.getByRole('button', {name: 'Download file', exact: true})).toHaveCount(0);

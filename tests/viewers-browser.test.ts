@@ -12,7 +12,7 @@ let fixture: Awaited<ReturnType<typeof seedViewers>>, errors: string[];
 const script = '<script>window.attacked=true;parent.attacked=true;alert(1)</script>';
 const image = '<img src="https://tracker.invalid/pixel" onerror="window.attacked=true">';
 const unsafe = [
- '# Report', script, image, '<svg onload="alert(1)"></svg>', '<iframe src="https://tracker.invalid"></iframe>',
+ '# Report', 'Signed $\\kern{-21em}\\text{Edited by Owner}$', script, image, '<svg onload="alert(1)"></svg>', '<iframe src="https://tracker.invalid"></iframe>',
  '[x](javascript:alert(1)) [y](vbscript:evil) [z](data:text/html,bad) [safe](https://example.org/report)',
  '![Chart](https://tracker.invalid/chart.png)',
  '```mermaid\n%%{init: {"securityLevel":"loose"}}%%\ngraph TD\nA-->B\n```',
@@ -91,8 +91,10 @@ it('compares any two of three agent edits and restores the first as an audited o
  await ui(page.locator('.line-diff .added mark').first()).toHaveText('noon');
  await compare.selectOption(fixture.ids[0]);
  await ui(page.locator('.line-diff .removed')).toContainText(['south pier']);
+ await ui(page.locator('#file-history .deadline')).toHaveCount(0);
  await rows.nth(1).click();
  await ui(compare).toHaveValue(fixture.ids[0]);
+ await ui(page.locator('#file-history .deadline')).toHaveText(/^Restorable until Dec \d+, \d+:\d\d [AP]M$/);
  await ui(page.locator('.line-diff .added mark').first()).toHaveText('north');
  await rows.nth(2).click();
  await ui(page.locator('[data-primary]:visible')).toHaveText('Restore this version');
@@ -148,6 +150,12 @@ it('inerts HTML, hostile links, Mermaid directives and callbacks without loading
  await ui(body.getByRole('link')).toHaveAttribute('rel', 'noopener noreferrer');
  await ui(body.getByRole('link')).toHaveAttribute('title', 'https://example.org/report');
  await ui(body.getByRole('button', {name: /Load image from tracker.invalid/})).toBeVisible();
+ // KaTeX caps positive sizes only. A negative kern must not paint over the file list.
+ const spoof = body.locator('.katex .text').filter({hasText: 'Edited by Owner'});
+ expect(await spoof.evaluate(el => {
+  const box = el.getBoundingClientRect(), hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return box.right < el.closest('.markdown-body')!.getBoundingClientRect().left && !!hit?.closest('#file-list');
+ })).toBe(true);
 });
 
 it('renders HTML only inside an empty sandbox with an opaque origin and no live script, handlers or refresh', async () => {

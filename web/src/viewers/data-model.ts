@@ -39,13 +39,28 @@ export function parseTable(source: string, delimiter: ',' | '\t') {
 
 export type Sort = {column: number; direction: 'ascending' | 'descending'} | null;
 const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
+const numberText = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
+// Align a column as numbers only when every filled cell is one.
+export function numericColumns(rows: string[][], width: number) {
+ return Array.from({length: width}, (_, column) => {
+  let found = false;
+  for (const row of rows) {
+   const text = row[column]?.trim();
+   if (!text) continue;
+   if (!numberText.test(text)) return false;
+   found = true;
+  }
+  return found;
+ });
+}
 
 export function sortedRows(rows: string[][], sort: Sort) {
  if (!sort) return rows;
  const direction = sort.direction === 'ascending' ? 1 : -1;
  return rows.map(row => {
   const text = row[sort.column]?.trim() ?? '';
-  const number = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ? Number(text) : NaN;
+  const number = numberText.test(text) ? Number(text) : NaN;
   return {row, text, number};
  }).sort((a, b) => {
   if (!a.text || !b.text) return Number(!a.text) - Number(!b.text);
@@ -58,6 +73,15 @@ export function sortedRows(rows: string[][], sort: Sort) {
 export function childPath(path: string, key: number | string) {
  if (typeof key === 'string' && /^[a-z_$][\w$]*$/i.test(key)) return path + '.' + key;
  return path + '[' + JSON.stringify(key) + ']';
+}
+
+// Compare sign, significant digits and exponent, so 1.0 and 1e2 still match
+// 1 and 100, but 0.10000000000000000001 no longer displays as 0.1.
+function decimal(text: string) {
+ const [, sign, whole, fraction = '', exponent = '0'] = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(text) ?? [];
+ if (whole === undefined) return;
+ const digits = (whole + fraction).replace(/^0+/, ''), significant = digits.replace(/0+$/, '');
+ return significant ? sign + significant + 'e' + (Number(exponent) - fraction.length + digits.length - significant.length) : sign + '0';
 }
 
 // The byte limit still allows hundreds of thousands of nodes. Bound the
@@ -77,7 +101,13 @@ export function parseTree(text: string): unknown {
    }
   }
  }
- const json: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
+ // Browsers with JSON source text access also catch inexact decimals and -0.
+ const json: unknown = JSON.parse(text.replace(/^\uFEFF/, ''), (_key, value: unknown, context?: {source?: string}) => {
+  if (typeof value === 'number' && context?.source !== undefined && decimal(context.source) !== decimal(String(value))) {
+   throw new TypeError('Inexact number');
+  }
+  return value;
+ });
  check(json, 0);
  return json;
 }

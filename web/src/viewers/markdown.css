@@ -23,7 +23,10 @@
 @media (pointer: coarse) { .markdown-outline button, .load-image { min-height: 44px; min-width: 44px; } }
 .markdown-body {
  min-width: 0; width: 100%; max-width: 720px; margin: 0 auto;
- font-size: var(--text-read); line-height: 26px;
+ font-size: var(--text-read); line-height: 26px; overflow-wrap: break-word;
+ /* KaTeX caps positive sizes only. Negative kerns and nested raises can move
+    agent-written text over the file list or reader header. Clip it here. */
+ contain: paint; overflow-clip-margin: 4px;
 }
 .markdown-body p { color: inherit; }
 .markdown-body > * + *, .markdown-body blockquote > * + * { margin-top: 16px; }
@@ -68,7 +71,7 @@
  }
  body:has(.markdown-body) :is(#root, .workspace, .workspace-content, .page, .drive, #reader, .reader-content, .editor, .markdown-layout) > :not(:has(.markdown-body), .markdown-body),
  body:has(.markdown-body) [data-sonner-toaster] { display: none !important; }
- .markdown-body { width: auto; max-width: none; color: black; --foreground: black; --muted: #444; --background: white; --accent: black; --wash: white; --warning: black; }
+ .markdown-body { width: auto; max-width: none; contain: none; color: black; --foreground: black; --muted: #444; --background: white; --accent: black; --wash: white; --warning: black; }
  .markdown-body :is(h1,h2,h3,h4,h5,h6) { break-after: avoid; }
  .markdown-body :is(pre,blockquote,tr,img) { break-inside: avoid; }
  .markdown-body pre { white-space: pre-wrap; }
