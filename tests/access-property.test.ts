@@ -1,0 +1,243 @@
+import { readFile, readdir } from 'node:fs/promises';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { accessPredicate, decide, decisionStatement, unpackAccess, verdict, type Resource } from '../src/access';
+import { listFiles } from '../src/files';
+import { path } from '../src/security';
+import { NOW } from '../src/types';
+import { mulberry32, permissions, referenceDecide, referencePermission, seed, type Rule, type World } from './access-reference';
+import { database } from './helpers';
+
+const alphabet = ['a', 'a_b', 'aXb', 'A', 'proj', 'projects', 'café', '🙂', 'x.md', 'b'];
+const pick = <T>(random: () => number, items: readonly T[]) => items[Math.floor(random() * items.length)];
+const hour = 3600000;
+
+function generate(random: () => number) {
+ const now = Date.now();
+ const files = new Set(['/a', '/a/b/x.md', '/aXb/c', '/projects/a.md', '/🙂/x.md']);
+ while (files.size < 12) {
+  const segments = Array.from({length: 1 + Math.floor(random() * 3)}, () => pick(random, alphabet));
+  files.add('/' + segments.join('/'));
+ }
+ const folders = new Set(['/']);
+ for (const file of files) {
+  for (let i = file.indexOf('/', 1); i > 0; i = file.indexOf('/', i + 1)) folders.add(file.slice(0, i + 1));
+ }
+ const resources = [...files, ...folders, '/proj/', '/a_b/', '/A/', '/proj'];
+ const agents: World['agents'] = ['A', 'B', 'C'].map(id => ({id, status: random() < 0.2 ? 'disabled' : 'enabled'}));
+ const tokens = agents.map(({id}) => ({
+  id: 't' + id, agentId: id, revoked: random() < 0.1, expiresAt: now + (random() < 0.1 ? -hour : hour),
+ }));
+ const rules: Rule[] = [];
+ const count = Math.floor(random() * 15);
+ while (rules.length < count) {
+  const agentId = random() < 0.15 ? null : pick(random, agents).id;
+  const resource = pick(random, resources);
+  if (rules.some(r => r.agentId === agentId && r.resource === resource)) continue;
+  if (agentId === null || random() < 0.25) {
+   rules.push({agentId, resource, effect: 'deny'});
+  } else {
+   const bits = 1 + Math.floor(random() * 7);
+   rules.push({agentId, resource, effect: 'allow', read: !!(bits & 1), write: !!(bits & 2), delete: !!(bits & 4),
+    expiresAt: pick(random, [null, now - hour, now + hour])});
+  }
+ }
+ return {now, agents, tokens, rules, files: [...files], folders: [...folders]};
+}
+
+describe('D1 access model', () => {
+ let f: Awaited<ReturnType<typeof database>>;
+ beforeAll(async () => { f = await database(); });
+ afterAll(async () => { await f?.runtime.dispose(); });
+ const context = (id: string) => f.context({kind: 'agent', agentId: id, tokenId: 't' + id, name: id});
+
+ function load(w: World & {files: string[]}) {
+  const sql = (s: string) => f.db.prepare(s);
+  return [
+   ...['actions', 'access_rules', 'agent_tokens', 'agents', 'file_revisions', 'files'].map(table => sql('DELETE FROM ' + table)),
+   ...w.agents.map(a => sql('INSERT INTO agents(id,name,status,created_at) VALUES(?,?,?,0)').bind(a.id, a.id, a.status)),
+   ...w.tokens.map(t => sql(`INSERT INTO agent_tokens(id,agent_id,token_hash,prefix,label,created_at,expires_at,revoked_at)
+    VALUES(?,?,lower(hex(randomblob(32))),'fixture','test',?,?,?)`).bind(t.id, t.agentId, w.now - 2 * hour, t.expiresAt, t.revoked ? w.now : null)),
+   ...w.rules.map((r, i) => sql(`INSERT INTO access_rules(id,agent_id,resource,effect,read,write,"delete",expires_at,version,created_at)
+    VALUES(?,?,?,?,?,?,?,?,1,0)`).bind(String(i), r.agentId, r.resource, r.effect,
+    +(r.effect === 'allow' && r.read), +(r.effect === 'allow' && r.write), +(r.effect === 'allow' && r.delete), r.effect === 'allow' ? r.expiresAt : null)),
+   sql('INSERT INTO files(id,path,created_at,modified_at) SELECT key,value,0,0 FROM json_each(?)').bind(JSON.stringify(w.files)),
+   sql(`INSERT INTO actions(id,agent_id,token_id,request_id,operation,target,digest,submission_digest,config_version,status,created_at,updated_at,expires_at)
+    SELECT t.id || ':' || f.id,t.agent_id,t.id,'test','file.write',f.path,'','',1,'succeeded',0,0,1 FROM agent_tokens t CROSS JOIN files f`),
+  ];
+ }
+
+ it(`agrees with the reference for 200 worlds, including list and commit SQL (ACCESS_SEED=${seed})`, async () => {
+  const random = mulberry32(seed);
+  const seen = new Set<string>();
+  const list = f.db.prepare(`WITH q(agent) AS (SELECT id FROM agents)
+   SELECT q.agent, p.value AS prefix, f.path FROM q CROSS JOIN json_each(?) p CROSS JOIN files f
+   WHERE substr(f.path,1,length(p.value))=p.value AND ${accessPredicate('read','q.agent','f.path')}`);
+  const guard = f.db.prepare(`SELECT a.agent_id, a.target,
+   ${permissions.map(perm => `${accessPredicate(perm, 'a.agent_id', 'a.target')} AS "${perm}"`).join(', ')}
+   FROM actions a`);
+  for (let i = 0; i < 200; i++) {
+   const w = generate(random);
+   const setup = load(w);
+   const cases = w.tokens.flatMap(t => [
+    ...[...w.files, ...w.folders].map(target => ({t, target, list: false})),
+    ...w.folders.map(target => ({t, target, list: true})),
+   ]);
+   // Batch exactly the production point queries to avoid one IPC round trip per path.
+   const rows = await f.db.batch<Record<string, string | number>>([
+    ...setup, ...cases.map(({t, target, list}) => decisionStatement(context(t.agentId), target, list)),
+    list.bind(JSON.stringify(w.folders)), guard,
+   ]);
+   for (const [j, {t, target, list}] of cases.entries()) {
+    const access = unpackAccess(rows[setup.length + j].results[0] as Record<string, number>);
+    for (const perm of list ? ['read'] as const : permissions) {
+     const answer = verdict(access, perm);
+     const actual = answer.ok ? 'allow' : answer.deniedBy;
+     seen.add(actual);
+     const expected = referenceDecide(w, t.agentId, t.id, target, perm, list);
+     if (actual !== expected) expect(actual, `world ${i}, ${t.agentId} ${list ? 'list' : perm} ${target}`).toBe(expected);
+    }
+   }
+   const visible = new Set<string>();
+   for (const {id} of w.agents) for (const prefix of w.folders) for (const file of w.files) {
+    if (file.startsWith(prefix) && referencePermission(w, id, file, 'read') === 'allow') visible.add(`${id} ${prefix} ${file}`);
+   }
+   expect(new Set(rows.at(-2)!.results.map(r => `${r.agent} ${r.prefix} ${r.path}`)), `list, world ${i}`).toEqual(visible);
+   const actions = rows.at(-1)!.results;
+   expect(actions).toHaveLength(w.files.length * w.agents.length);
+   for (const a of actions) for (const perm of permissions) {
+    const allowed = referencePermission(w, String(a.agent_id), String(a.target), perm) === 'allow';
+    if (a[perm] !== +allowed) expect(a[perm], `guard, world ${i}, ${a.agent_id} ${perm} ${a.target}`).toBe(+allowed);
+   }
+  }
+  expect(seen).toEqual(new Set(['allow', 'blocked', 'locked', 'no_grant', 'agent_disabled', 'credential_revoked']));
+ }, 20000);
+
+ const allow = (resource: string, perm: 'read' | 'write' = 'read'): Rule => ({
+  agentId: 'A', resource, effect: 'allow', read: perm === 'read', write: perm === 'write', delete: false, expiresAt: null,
+ });
+ const deny = (resource: string, agentId: string | null = 'A'): Rule => ({resource, agentId, effect: 'deny'});
+ async function seedRules(rules: Rule[], files: string[] = []) {
+  const now = Date.now();
+  await f.db.batch(load({now, files, rules, agents: [{id:'A', status:'enabled'}],
+   tokens: [{id:'tA', agentId:'A', revoked:false, expiresAt:now + hour}]}));
+ }
+ async function answer(target: Resource, perm: 'read' | 'write' = 'read') {
+  const v = verdict(await decide(context('A'), target), perm);
+  return v.ok ? 'allow' : v.deniedBy;
+ }
+
+ it('distinguishes exact files, literal prefixes and folder boundaries', async () => {
+  await seedRules([allow('/proj'), allow('/proj/', 'write'), allow('/a_b/'), allow('/A/'), allow('/🙂/'), allow('/a'), allow('/a/', 'write')]);
+  expect(await answer('/proj')).toBe('allow');
+  for (const p of ['/proj/a.md', '/projects', '/projects/a.md', '/aXb/c', '/a/x', '/🙂x/c'] as const) expect(await answer(p)).toBe('no_grant');
+  expect(await answer('/proj/a.md', 'write')).toBe('allow');
+  expect(await answer('/projects/a.md', 'write')).toBe('no_grant');
+  expect(await answer('/🙂/x')).toBe('allow');
+  expect(await answer('/a')).toBe('allow');
+  expect(await answer('/a/x', 'write')).toBe('allow');
+  expect(await answer('/a', 'write')).toBe('no_grant');
+ });
+
+ it('sums independent allows, then applies denies and locks regardless of specificity', async () => {
+  await seedRules([allow('/a/'), allow('/a/b/', 'write'), deny('/a/b/private'), deny('/c/'), allow('/c/public')]);
+  expect(await answer('/a/b/x')).toBe('allow');
+  expect(await answer('/a/b/x', 'write')).toBe('allow');
+  expect(await answer('/a/b/private', 'write')).toBe('blocked');
+  expect(await answer('/c/public')).toBe('blocked');
+  await seedRules([deny('/'), allow('/c/public'), deny('/c/public', null)]);
+  expect(await answer('/a')).toBe('blocked');
+  expect(await answer('/c/public')).toBe('locked');
+  await seedRules([allow('/'), deny('/', null)]);
+  expect(await answer('/')).toBe('locked');
+  expect(await answer('/a/b/c')).toBe('locked');
+ });
+
+ async function publishFiles() {
+  await f.db.batch([
+   f.db.prepare(`INSERT INTO file_revisions(id,file_id,object_key,hash,length,media_type,author_kind,uploaded,created_at,published_at)
+    SELECT id,id,id,'',0,'text/plain','owner',1,0,0 FROM files`),
+   f.db.prepare('UPDATE files SET current_revision_id=id'),
+  ]);
+ }
+
+ it('uses SQLite binary pagination order, including astral and BMP private-use characters', async () => {
+  const order = ['/a', '/a/b', '/é', '/\uE000', '/🙂', '/🙂/a'];
+  await seedRules([allow('/')], [...order].reverse());
+  await publishFiles();
+  const seen: string[] = [];
+  let cursor: string | undefined;
+  do {
+   const page = await listFiles(context('A'), '/', 2, cursor);
+   seen.push(...page.files.map(r => r.path));
+   cursor = page.cursor ?? undefined;
+  } while (cursor && seen.length <= order.length);
+  expect(seen).toEqual(order);
+  expect(cursor).toBeUndefined();
+ });
+
+ it('keeps point checks under 20 ms with 1,000 rules and fills a 100-file page', async () => {
+  const files = Array.from({length: 150}, (_, i) => '/proj/' + String(i).padStart(3, '0'));
+  await seedRules([], files);
+  await f.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<999)
+   INSERT INTO access_rules(id,agent_id,resource,effect,read,version,created_at)
+   SELECT i,'A',CASE WHEN i=999 THEN '/proj/' ELSE '/else/' || i END,'allow',1,1,0 FROM n`).run();
+  await publishFiles();
+  const samples: number[] = [];
+  for (let i = 0; i < 20; i++) {
+   const start = performance.now();
+   const result = await answer('/proj/001');
+   samples.push(performance.now() - start);
+   expect(result).toBe('allow');
+  }
+  // A percentile keeps a single GC pause from changing the result.
+  const p95 = samples.sort((a, b) => a - b)[18];
+  console.info(`1,000 rules, 20 D1 checks: p95 ${p95.toFixed(2)} ms`);
+  expect(p95).toBeLessThan(20);
+  const page = await listFiles(context('A'), '/', 100);
+  expect(page.files).toHaveLength(100);
+  expect(page.cursor).toBeTruthy();
+ });
+
+ it('expires exactly at the database clock, down to a millisecond', async () => {
+  await seedRules([allow('/before'), allow('/equal'), allow('/after')]);
+  // SQLite freezes 'now' within one step. The view pins expiry to that same instant,
+  // avoiding sleeps and keeping the real clock expression in the production query.
+  await f.db.batch([
+   f.db.prepare('ALTER TABLE access_rules RENAME TO clock_rules'),
+   f.db.prepare(`CREATE VIEW access_rules AS SELECT id,agent_id,resource,effect,read,write,"delete",
+    ${NOW} + CASE resource WHEN '/before' THEN 1 WHEN '/equal' THEN 0 ELSE -1 END AS expires_at FROM clock_rules`),
+  ]);
+  try {
+   expect(await answer('/before')).toBe('allow');
+   expect(await answer('/equal')).toBe('no_grant');
+   expect(await answer('/after')).toBe('no_grant');
+  } finally {
+   await f.db.batch([f.db.prepare('DROP VIEW access_rules'), f.db.prepare('ALTER TABLE clock_rules RENAME TO access_rules')]);
+  }
+ });
+});
+
+it('rejects NFC aliases, controls, retained escapes and overlong UTF-8 paths', () => {
+ for (const p of ['/cafe\u0301', '/\u037e', '/a//b', '/a/../b', 'a', '/a/.', '/x%2fy', '/%252e%252e', '/a\0b', '/a\u0085', '/a/']) {
+  expect(() => path(p)).toThrowError('invalid path');
+ }
+ const segment = 'é'.repeat(127) + 'a';
+ const full = ('/' + segment).repeat(3) + '/z/' + 'x'.repeat(253);
+ expect(Buffer.byteLength(full)).toBe(1024);
+ expect(path(full)).toBe(full);
+ expect(() => path(full + 'x')).toThrowError('invalid path');
+ expect(() => path('/' + segment + 'x')).toThrowError('invalid path');
+});
+
+it('owns file policy SQL in a single module and forbids wildcard matching', async () => {
+ for (const dir of ['src', 'web/src', 'packages/sdk/src', 'packages/cli/src', 'scripts']) {
+  for (const name of await readdir(dir, {recursive: true})) {
+   if (!/\.[cm]?[jt]sx?$/.test(name)) continue;
+   const file = dir + '/' + name;
+   const source = await readFile(file, 'utf8');
+   expect(/folder_grants/i.test(source), 'retired grants table in ' + file).toBe(false);
+   if (file === 'src/access.ts') expect(/\b(?:like|glob)\b/i.test(source), 'wildcard matching in ' + file).toBe(false);
+   else expect(/access_rules/i.test(source), 'direct rule access in ' + file).toBe(false);
+  }
+ }
+});
