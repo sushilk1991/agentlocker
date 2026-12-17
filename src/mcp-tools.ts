@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import { identity, rate } from './auth';
-import { audit } from './audit';
+import { auditDenial } from './audit';
 import { actionResult, getAction, waitForAction as waitFor } from './approvals';
 import { submitDelete, submitWrite } from './file-actions';
 import { gateFileRead } from './file-read-actions';
@@ -122,7 +122,7 @@ export async function callTool(c: Context, name: string, input: unknown, signal?
   return {content:[{type:'text' as const,text:message}],structuredContent:{request_id:c.requestId,...result}};
  } catch(error) {
   let failure=error instanceof LockerError?error:new LockerError('storage_unavailable',503);
-  try {await audit(c,operation,target,'deny',failure.code,{status:failure.status});}
+  try {await auditDenial(c,operation,target,failure);}
   catch {failure=new LockerError('audit_unavailable',503);}
   const result={request_id:c.requestId,error:{code:failure.code,message:failure.message,status:failure.status,...(failure.status===429?{retry_after_seconds:60}:{})}};
   return {isError:true,content:[{type:'text' as const,text:failure.message}],structuredContent:result};

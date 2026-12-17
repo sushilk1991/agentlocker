@@ -5,7 +5,7 @@ import { patchSettings, readPolicy, readSettings, replacePolicy } from './owner-
 import { readAudit, exportAudit } from './audit-query';
 import { createAgent, issueToken, replaceGrants, revokeToken, setAgentStatus } from './agents';
 import { authenticate, checkSchema, identity, rate, ready, requireOwner } from './auth';
-import { audit } from './audit';
+import { auditDenial } from './audit';
 import { submitWrite, submitDelete, submitRestore, idempotencyKey } from './file-actions';
 import { actionResult, approvalContent, batchDecision, decideApproval, executeAction, getAction, listActions, listApprovals, ownerAction, reviewApproval, sweepActions, waitForAction } from './approvals';
 import { submitProxy } from './proxy';
@@ -222,7 +222,7 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
   } else throw new LockerError('not_found', 404);
  } catch (error) {
   let failure = error instanceof LockerError ? error : String(error).includes('UNIQUE constraint failed: agents.name') ? new LockerError('agent_name_exists',409) : new LockerError('storage_unavailable', 503);
-  try { await audit(c, operation, target, 'deny', failure.code, {status: failure.status}); }
+  try { await auditDenial(c,operation,target,failure); }
   catch { failure = new LockerError('audit_unavailable', 503); }
   response = json({error: {code: failure.code, message: failure.message}, request_id: c.requestId}, failure.status);
   if (failure.status === 429) response.headers.set('retry-after', '60');

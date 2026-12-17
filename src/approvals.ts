@@ -1,5 +1,6 @@
 import { actionAccess, actionActor, actionInput, actionScopeSQL, actionSummary, authoritySQL, verifyAction } from './action-records';
-import { active, requireFolder, requireOwner, requireSecret } from './auth';
+import { accessPredicate, grantSummary } from './access';
+import { active, requireOwner, requireSecret } from './auth';
 import { audit, auditStatement } from './audit';
 import { readAudit } from './audit-query';
 import { DAY, executeFileAction } from './file-actions';
@@ -106,7 +107,7 @@ async function approvalAction(c: Context,id: string) {
 async function verified(c: Context,a: Row) {
  try {return await verifyAction(c,a);}
  catch(error) {
-  if(error instanceof LockerError && ['action_integrity_error','content_integrity_error','content_unavailable','revision_conflict','policy_changed','secret_changed','credential_revoked','not_found_or_not_allowed','encrypted_record_unavailable'].includes(error.code)) {
+  if(error instanceof LockerError && ['action_integrity_error','content_integrity_error','content_unavailable','revision_conflict','policy_changed','secret_changed','credential_revoked','agent_disabled','access_denied','feature_disabled','not_found_or_not_allowed','encrypted_record_unavailable'].includes(error.code)) {
    await transition(c,a,'invalidated',error.code);
   }
   throw error;
@@ -117,7 +118,7 @@ export async function reviewApproval(c: Context,id: string) {
  const input=['pending','ready'].includes(a.status)?(await verified(c,a)).input:await actionInput(c,a);
  const agent=await one(c,'SELECT name,description FROM agents WHERE id=?',a.agent_id);
  const token=await one(c,'SELECT label,expires_at FROM agent_tokens WHERE id=?',a.token_id);
- const scope=a.agent_id?{folders:await all(c,`SELECT prefix,read,write,"delete",expires_at FROM folder_grants WHERE agent_id=? AND (expires_at IS NULL OR expires_at>${NOW})`,a.agent_id),
+ const scope=a.agent_id?{...await grantSummary(await actionActor(c,a)),
   secrets:await all(c,`SELECT g.secret_id,s.name,g.expires_at FROM secret_grants g JOIN secrets s ON s.id=g.secret_id WHERE g.agent_id=? AND s.enabled=1 AND (g.expires_at IS NULL OR g.expires_at>${NOW})`,a.agent_id)}:null;
  await audit(c,'approval.review',a.target,'allow','read',{actionId:a.id,approvalId:id,metadata:{digest:a.digest}});
  return {...actionSummary(a),digest:a.digest,operation:a.operation,target:a.target,input,agent,token,scope,created_at:a.created_at,digest_context:{config_version:a.config_version,agent_id:a.agent_id,token_id:a.token_id}};
@@ -221,7 +222,7 @@ async function executeRead(c: Context,a: Row,input: any) {
 export async function actionResult(c: Context,id: string,fileLimit=LIMITS.file) {
  const a=await one(c,'SELECT * FROM actions WHERE id=?',id); assert(a,'not_found_or_not_allowed',404); await actionAccess(c,a);
  assert(a.status==='succeeded','result_not_ready',409);
- if(c.actor.kind!=='owner'&&['files.list','secrets.list'].includes(a.operation))assert(await one(c,'SELECT 1 FROM settings WHERE id=1 AND config_version=?',a.config_version),'not_found_or_not_allowed',404);
+ if(c.actor.kind!=='owner'&&a.operation==='secrets.list')assert(await one(c,'SELECT 1 FROM settings WHERE id=1 AND config_version=?',a.config_version),'not_found_or_not_allowed',404);
  assert(await one(c,`SELECT 1 FROM actions WHERE id=? AND result_expires_at>${NOW}`,id),'result_expired',410);
  await audit(c,'action.result.read',a.target,'allow','intent',{actionId:id});
  let response: Response;
@@ -230,7 +231,14 @@ export async function actionResult(c: Context,id: string,fileLimit=LIMITS.file) 
  } else if(a.result_cipher) {
   const result=JSON.parse(await open(c.env,'action.result',id,1,a.result_cipher,a.result_nonce,a.result_key_version));
   if(c.actor.kind!=='owner') {
-   if(a.operation==='files.list')for(const file of result.files)await requireFolder(c,file.path,'read');
+   if(a.operation==='files.list') {
+    // Filter the retained snapshot, never rerun the listing against newly published files.
+    const visible=await all(c,`WITH q(agent) AS (SELECT ?), f(path) AS (SELECT value FROM json_each(?))
+     SELECT f.path FROM f,q WHERE ${accessPredicate('read','q.agent','f.path')}`,c.actor.agentId,JSON.stringify(result.files.map((f:Row)=>f.path)));
+    const paths=new Set(visible.map(r=>r.path));
+    if(paths.size!==result.files.length || !(await one(c,'SELECT 1 FROM settings WHERE id=1 AND config_version=?',a.config_version)))result.cursor=null;
+    result.files=result.files.filter((f:Row)=>paths.has(f.path));
+   }
    if(a.operation==='secrets.list')for(const secret of result.secrets)await requireSecret(c,secret.name);
   }
   response=json({...result,request_id:c.requestId});

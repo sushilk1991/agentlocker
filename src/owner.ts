@@ -1,3 +1,4 @@
+import { folderGrants } from './access';
 import { checkSchema, requireOwner } from './auth';
 import { audit, auditStatement } from './audit';
 import { idempotencyKey } from './file-actions';
@@ -56,7 +57,7 @@ export async function listAgents(c: Context) {
 export async function agentGrants(c: Context,id: string) {
  requireOwner(c);
  const agent=await one(c,'SELECT version FROM agents WHERE id=?',id); assert(agent,'not_found',404);
- const folders=await all(c,`SELECT prefix,read,write,"delete",expires_at FROM folder_grants WHERE agent_id=?`,id);
+ const folders=await folderGrants(c,id);
  const secrets=await all(c,`SELECT g.secret_id,g.read,g.expires_at,s.name,s.enabled FROM secret_grants g JOIN secrets s ON s.id=g.secret_id WHERE g.agent_id=?`,id);
  const active=(g: Record<string,any>)=>g.expires_at===null||g.expires_at>Date.now();
  await audit(c,'grants.read',id,'allow','read');

@@ -25,9 +25,9 @@ describe('folder and named-secret grants', () => {
 
  it('starts disabled and without any grants', async () => {
   const {c} = await fixture();
-  expect(await grants(c)).toEqual({folders: [], secrets: []});
+  expect(await grants(c)).toEqual({folders: [], files: [], secrets: []});
   for (const p of ['read','write','delete'] as const) expect(await folderAllowed(c, '/a/file', p)).toBe(false);
-  await expect(requireFolder(c, '/unknown', 'read')).rejects.toMatchObject({code: 'not_found_or_not_allowed', status: 404});
+  await expect(requireFolder(c, '/unknown', 'read')).rejects.toMatchObject({code: 'access_denied', status: 403});
  });
 
  it.each(['read','write','delete'] as const)('keeps %s independent', async permission => {

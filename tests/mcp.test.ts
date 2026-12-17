@@ -46,7 +46,7 @@ describe('MCP calls use the shared D1/R2 policy and approval services',()=> {
   expect(bad).toMatchObject({isError:true,structuredContent:{error:{code:'invalid_arguments'}}});
   expect(JSON.stringify(bad)).not.toContain(CANARY);
   const denied=await callTool(agent.c,'locker_file_read',{path:'/outside/private'});
-  expect(denied).toMatchObject({isError:true,structuredContent:{error:{code:'not_found_or_not_allowed'}}});
+  expect(denied).toMatchObject({isError:true,structuredContent:{error:{code:'access_denied'}}});
   const event=await f.db.prepare("SELECT * FROM audit_events WHERE operation='mcp.locker_file_read' AND decision='deny' ORDER BY id DESC LIMIT 1").first<any>();
   expect(event).toMatchObject({agent_id:agent.a.id,token_id:agent.t.id,target:'/outside/private'});
  });

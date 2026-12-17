@@ -58,7 +58,7 @@ describe('published client flows against the bundled Worker over HTTP',()=>{
   f=await database(true,true,async request=>{outbound.push({auth:request.headers.get('authorization'),body:await request.text()});return new RuntimeResponse('echo '+CANARY,{status:503,headers:{'x-echo':CANARY,'set-cookie':CANARY}});},origin);
   await f.runtime.ready;agent=await setupAgent(f);await askEverywhere(f.db);other=await setupAgent(f,false);
   // Use a disjoint namespace for the second identity.
-  await f.db.prepare("UPDATE folder_grants SET prefix='/other/' WHERE agent_id=?").bind(other.a.id).run();
+  await f.db.prepare("UPDATE access_rules SET resource='/other/' WHERE agent_id=?").bind(other.a.id).run();
   sdk=new AgentLocker({base_url:origin,token:agent.t.token});owner=new HttpClient({base_url:origin,token:f.env.OWNER_TOKEN});
  },45000);
  afterAll(async()=>{await f?.runtime.dispose();if(dir)await rm(dir,{recursive:true,force:true});});
@@ -80,8 +80,8 @@ describe('published client flows against the bundled Worker over HTTP',()=>{
   const input=join(dir,'input'),output=join(dir,'output'),bytes=Buffer.from([0,255,128,13,10]);await writeFile(input,bytes);
   const written=await cli(['files','put',input,'/mine/cli']);expect(written.code).toBe(0);expect(written.value.status).toBe('succeeded');
   expect((await cli(['files','get','/mine/cli','--output',output])).code).toBe(0);expect(await readFile(output)).toEqual(bytes);
-  const denied=await cli(['files','get','/mine/cli','--output',join(dir,'other')],other.t.token);expect(denied.code).toBe(1);expect(denied.value.error.code).toBe('not_found_or_not_allowed');
-  await expect(new AgentLocker({base_url:origin,token:other.t.token}).files.metadata('/mine/cli')).rejects.toMatchObject({status:404});
+  const denied=await cli(['files','get','/mine/cli','--output',join(dir,'other')],other.t.token);expect(denied.code).toBe(1);expect(denied.value.error.code).toBe('access_denied');
+  await expect(new AgentLocker({base_url:origin,token:other.t.token}).files.metadata('/mine/cli')).rejects.toMatchObject({status:403,code:'access_denied'});
  });
  it('lists actions and pages granted secrets through the real SDK and built CLI',async()=>{
   const actions=await sdk.actions.list({limit:1});expect(actions.actions).toHaveLength(1);expect(actions.cursor).toEqual(expect.any(String));

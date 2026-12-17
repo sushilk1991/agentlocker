@@ -1,5 +1,6 @@
 import { all, assert, Context, LIMITS, NOW, one, Row } from './types';
-import { active, requireFolder, requireOwner } from './auth';
+import { accessPredicate, authorize, authorizeList, ownerFileFlags } from './access';
+import { active, requireOwner } from './auth';
 import { audit } from './audit';
 import { base64, bounded, canonical, open, path, seal, sha, unbase64 } from './security';
 export { submitRestore as restore } from './file-actions';
@@ -10,13 +11,13 @@ export async function current(c: Context, p: string) {
   WHERE f.path=? AND f.deleted_at IS NULL AND r.uploaded=1`, p);
 }
 export function fileMetadata(f: Row) {
- return {path: f.path, revision: f.current_revision_id, length: f.length, hash: f.hash,
+ return {...(f.locked===undefined?{}:{locked:!!f.locked,shared:!!f.shared}),path: f.path, revision: f.current_revision_id, length: f.length, hash: f.hash,
   media_type: f.media_type, agent_id: f.agent_id, token_id: f.token_id,
   author_kind: f.author_kind, modified_at: f.modified_at, deleted_at: f.deleted_at ?? null};
 }
 export async function visibleFile(c: Context, p: string) {
- path(p); await requireFolder(c, p, 'read');
- const f = await current(c, p); assert(f, 'not_found_or_not_allowed', 404);
+ path(p); await authorize(c, 'read', p);
+ const f = await current(c, p); assert(f, 'not_found', 404);
  await audit(c, 'file.metadata', p, 'allow', 'read', {metadata: {revision: f.current_revision_id, length: f.length, hash: f.hash}});
  return f;
 }
@@ -33,12 +34,12 @@ export async function fileBytes(c: Context, revision: string, limit = LIMITS.fil
  return {r, data};
 }
 export async function readFile(c: Context, p: string, limit = LIMITS.file) {
- path(p); await requireFolder(c, p, 'read');
- const f = await current(c, p); assert(f, 'not_found_or_not_allowed', 404);
+ path(p); await authorize(c, 'read', p);
+ const f = await current(c, p); assert(f, 'not_found', 404);
  await audit(c, 'file.read', p, 'allow', 'intent', {metadata: {revision: f.current_revision_id}});
  const result = await fileBytes(c, f.current_revision_id, limit);
  // A credential revoked during the R2 read must not receive its bytes.
- await requireFolder(c, p, 'read');
+ await authorize(c, 'read', p);
  await audit(c, 'file.read', p, 'allow', 'read', {metadata: {revision: result.r.id, length: result.r.length, hash: result.r.hash}});
  return result;
 }
@@ -52,7 +53,7 @@ export const pageLimit = (limit: number) => assert(Number.isInteger(limit) && li
 const identity = (c: Context) => c.actor.kind === 'owner' ? 'owner' : `agent:${c.actor.agentId}`;
 
 export async function listFiles(c: Context, prefix: string, limit = 50, cursor?: string, tombstones = false) {
- path(prefix, true); pageLimit(limit); await active(c);
+ path(prefix, true); pageLimit(limit); await authorizeList(c,prefix);
  if (tombstones) requireOwner(c);
  const version = await one(c, 'SELECT config_version FROM settings WHERE id=1');
  let after = '';
@@ -65,14 +66,13 @@ export async function listFiles(c: Context, prefix: string, limit = 50, cursor?:
    after = path(value.after);
   } catch { assert(false, 'invalid_cursor'); }
  }
- const gs = c.actor.kind === 'owner' ? null : (await all(c, `SELECT prefix FROM folder_grants
-  WHERE agent_id=? AND read=1 AND (expires_at IS NULL OR expires_at>${NOW})`, c.actor.agentId)).map(x => x.prefix);
- const condition = gs?.length ? ' AND (' + gs.map(() => 'substr(f.path,1,length(?))=?').join(' OR ') + ')' : gs ? ' AND 0' : '';
- const rows = await all(c, `SELECT f.*,r.length,r.hash,r.media_type,r.agent_id,r.token_id,r.author_kind
+ const owner=c.actor.kind==='owner';
+ const condition=owner?'':`AND ${accessPredicate('read','q.agent','f.path')}`;
+ const rows = await all(c, `WITH q(agent) AS (SELECT ?) SELECT f.*,r.length,r.hash,r.media_type,r.agent_id,r.token_id,r.author_kind ${owner?ownerFileFlags:''}
   FROM files f LEFT JOIN file_revisions r ON r.id=f.current_revision_id
-  WHERE ${tombstones ? '(f.deleted_at IS NOT NULL OR r.uploaded=1)' : 'r.uploaded=1 AND f.deleted_at IS NULL'}
+  CROSS JOIN q WHERE ${tombstones ? '(f.deleted_at IS NOT NULL OR r.uploaded=1)' : 'r.uploaded=1 AND f.deleted_at IS NULL'}
   AND substr(f.path,1,length(?))=? AND f.path>? ${condition} ORDER BY f.path LIMIT ?`,
- prefix, prefix, after, ...(gs?.flatMap(g => [g,g]) ?? []), limit + 1);
+ c.actor.agentId, prefix, prefix, after, limit + 1);
  const next = rows.length > limit ? base64(new TextEncoder().encode(JSON.stringify(await seal(c.env, 'files.cursor', identity(c), 1,
   canonical({prefix, after: rows[limit - 1].path, version: version?.config_version, tombstones}))))) : null;
  await active(c);

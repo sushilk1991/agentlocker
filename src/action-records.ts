@@ -1,4 +1,5 @@
-import { active, requireFolder, requireSecret } from './auth';
+import { accessPredicate, authorize, authorizeList, listPredicate } from './access';
+import { active, requireKeys, requireSecret } from './auth';
 import { current, fileBytes } from './files';
 import { canonical, open, proxyInput, sha, unbase64 } from './security';
 import { secretHosts } from './secrets';
@@ -21,22 +22,22 @@ export async function actionAccess(c: Context,a: Row) {
  if(a.operation==='proxy.request') {
   const s=await one(c,'SELECT name FROM secrets WHERE id=?',a.secret_id); assert(s,'not_found_or_not_allowed',404); await requireSecret(c,s.name);
  } else if(a.operation==='secrets.list') {
+  await requireKeys(c);
   const gs=await all(c,`SELECT secret_id FROM secret_grants WHERE agent_id=? AND (expires_at IS NULL OR expires_at>${NOW})`,c.actor.agentId);
   assert(gs.length,'not_found_or_not_allowed',404);
- } else if(a.operation==='files.list') {
-  assert(await one(c,`SELECT 1 FROM folder_grants WHERE agent_id=? AND read=1 AND (expires_at IS NULL OR expires_at>${NOW}) AND (substr(?,1,length(prefix))=prefix OR substr(prefix,1,length(?))=?)`,c.actor.agentId,a.target,a.target,a.target),'not_found_or_not_allowed',404);
- } else await requireFolder(c,a.target,a.operation==='file.delete'?'delete':a.operation==='file.read'?'read':'write');
+ } else if(a.operation==='files.list') await authorizeList(c,a.target);
+ else await authorize(c,a.operation==='file.delete'?'delete':a.operation==='file.read'?'read':'write',a.target);
 }
-// Keep list visibility equivalent to actionAccess, before LIMIT or cursor creation.
+// Both polling and execution use the same set predicate. Execution also pins the key version.
 export const actionScopeSQL = `(
- (a.operation='proxy.request' AND EXISTS(SELECT 1 FROM secret_grants g JOIN secrets s ON s.id=g.secret_id
-  WHERE g.agent_id=a.agent_id AND s.id=a.secret_id AND s.enabled=1 AND (g.expires_at IS NULL OR g.expires_at>${NOW}))) OR
- (a.operation='secrets.list' AND EXISTS(SELECT 1 FROM secret_grants g WHERE g.agent_id=a.agent_id AND (g.expires_at IS NULL OR g.expires_at>${NOW}))) OR
- (a.operation='files.list' AND EXISTS(SELECT 1 FROM folder_grants g WHERE g.agent_id=a.agent_id AND g.read=1
-  AND (g.expires_at IS NULL OR g.expires_at>${NOW}) AND (substr(a.target,1,length(g.prefix))=g.prefix OR substr(g.prefix,1,length(a.target))=a.target))) OR
- (a.operation LIKE 'file.%' AND EXISTS(SELECT 1 FROM folder_grants g WHERE g.agent_id=a.agent_id
-  AND (g.expires_at IS NULL OR g.expires_at>${NOW}) AND substr(a.target,1,length(g.prefix))=g.prefix
-  AND CASE WHEN a.operation='file.delete' THEN g."delete" WHEN a.operation='file.read' THEN g.read ELSE g.write END=1)))`;
+ (a.operation IN ('proxy.request','secrets.list') AND (SELECT keys_enabled FROM settings WHERE id=1)=1
+  AND EXISTS(SELECT 1 FROM secret_grants g JOIN secrets s ON s.id=g.secret_id
+   WHERE g.agent_id=a.agent_id AND (a.operation='secrets.list' OR s.id=a.secret_id)
+    AND s.enabled=1 AND (g.expires_at IS NULL OR g.expires_at>${NOW}))) OR
+ (a.operation='files.list' AND ${listPredicate('a.agent_id','a.target')}) OR
+ (a.operation='file.read' AND ${accessPredicate('read','a.agent_id','a.target')}) OR
+ (a.operation='file.write' AND ${accessPredicate('write','a.agent_id','a.target')}) OR
+ (a.operation='file.delete' AND ${accessPredicate('delete','a.agent_id','a.target')}))`;
 export async function actionInput(c: Context,a: Row) {
  assert(a.input_cipher&&a.input_nonce&&a.key_version,'action_input_expired',410);
  const input=JSON.parse(await open(c.env,'action.input',a.id,1,a.input_cipher,a.input_nonce,a.key_version));
@@ -76,9 +77,7 @@ export async function verifyAction(c: Context,a: Row) {
 // Expiring grants and credentials also need database-time checks here.
 export const authoritySQL = `EXISTS(SELECT 1 FROM settings s WHERE s.id=1 AND s.setup_complete=1 AND s.maintenance=0 AND s.config_version=a.config_version)
  AND (a.agent_id IS NULL OR EXISTS(SELECT 1 FROM agent_tokens t JOIN agents g ON g.id=t.agent_id WHERE t.id=a.token_id AND t.agent_id=a.agent_id AND t.revoked_at IS NULL AND t.expires_at>${NOW} AND g.status='enabled'))
- AND (a.agent_id IS NULL OR
-  (a.operation='proxy.request' AND EXISTS(SELECT 1 FROM secret_grants g JOIN secrets s ON s.id=g.secret_id WHERE g.agent_id=a.agent_id AND g.secret_id=a.secret_id AND (g.expires_at IS NULL OR g.expires_at>${NOW}) AND s.enabled=1 AND s.version=a.secret_version)) OR
-  (a.operation='secrets.list' AND EXISTS(SELECT 1 FROM secret_grants g WHERE g.agent_id=a.agent_id AND (g.expires_at IS NULL OR g.expires_at>${NOW}))) OR
-  (a.operation='files.list' AND EXISTS(SELECT 1 FROM folder_grants g WHERE g.agent_id=a.agent_id AND g.read=1 AND (g.expires_at IS NULL OR g.expires_at>${NOW}) AND (substr(a.target,1,length(g.prefix))=g.prefix OR substr(g.prefix,1,length(a.target))=a.target))) OR
-  (a.operation LIKE 'file.%' AND EXISTS(SELECT 1 FROM folder_grants g WHERE g.agent_id=a.agent_id AND (g.expires_at IS NULL OR g.expires_at>${NOW}) AND substr(a.target,1,length(g.prefix))=g.prefix AND CASE WHEN a.operation='file.delete' THEN g."delete" WHEN a.operation='file.read' THEN g.read ELSE g.write END=1)))
+ AND (a.agent_id IS NULL OR ${actionScopeSQL})
+ AND (a.operation NOT IN ('secrets.list','proxy.request') OR (SELECT keys_enabled FROM settings WHERE id=1)=1)
+ AND (a.operation!='proxy.request' OR EXISTS(SELECT 1 FROM secrets s WHERE s.id=a.secret_id AND s.enabled=1 AND s.version=a.secret_version))
  AND (a.operation NOT LIKE 'file.%' OR EXISTS(SELECT 1 FROM files f WHERE f.path=a.target AND f.current_revision_id IS a.target_revision AND f.deleted_at IS NULL))`;

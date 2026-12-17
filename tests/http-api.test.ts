@@ -37,14 +37,14 @@ async function terminal(id:string) {
 beforeAll(async()=>{
  f=await database(true,true,async()=>{sends++;return new RuntimeResponse('response '+CANARY,{status:201});});
  agent=await setupAgent(f);other=await setupAgent(f);
- await f.db.prepare("UPDATE folder_grants SET prefix='/other/' WHERE agent_id=?").bind(other.a.id).run();
+ await f.db.prepare("UPDATE access_rules SET resource='/other/' WHERE agent_id=?").bind(other.a.id).run();
 });
 afterAll(async()=>{await f?.runtime.dispose();});
 
 describe('HTTP identity and agent lists',()=>{
  it('returns only authenticated identity and live grants, with HTTP and MCP parity',async()=>{
   // An expired grant must not appear as effective access.
-  await f.db.prepare(`INSERT INTO folder_grants VALUES(?,?,'/expired/',1,1,1,1,1,0)`).bind(key(),agent.a.id).run();
+  await f.db.prepare(`INSERT INTO access_rules VALUES(?,?,'/expired/','allow',1,1,1,1,'owner',1,0)`).bind(key(),agent.a.id).run();
   const identity=await read('whoami');
   expect(identity).toMatchObject({agent:{id:agent.a.id,name:agent.a.name},token:{id:agent.t.id,expires_at:agent.t.expires_at},
    grants:{folders:[{prefix:'/mine/',read:1,write:1,delete:1}],secrets:[{id:agent.secret!.id,name:agent.secret!.name}]}});
@@ -75,9 +75,9 @@ describe('HTTP identity and agent lists',()=>{
   for(const q of ['limit=101','limit=0','limit=1.5','cursor=bad','cursor=','limit=1&limit=2','agent_id='+other.a.id])expect((await request('actions?'+q)).status).toBe(400);
   for(const suffix of ['','/result'])expect((await request('actions/hidden-action'+suffix)).status).toBe(404);
   // Removing all grants conceals targets and does not leave a cursor or count.
-  await f.db.prepare('UPDATE folder_grants SET write=0 WHERE agent_id=?').bind(agent.a.id).run();
+  await f.db.prepare('UPDATE access_rules SET write=0 WHERE agent_id=?').bind(agent.a.id).run();
   try {expect(await read('actions')).toMatchObject({actions:[],cursor:null});}
-  finally {await f.db.prepare('UPDATE folder_grants SET write=1 WHERE agent_id=?').bind(agent.a.id).run();}
+  finally {await f.db.prepare('UPDATE access_rules SET write=1 WHERE agent_id=?').bind(agent.a.id).run();}
  });
  it('pages only granted secret metadata and conceals owner grant attribution',async()=>{
   const created=await request('secrets',true,'POST',{name:'z-http-secret',value:CANARY,hosts:['api.example.com'],injection_header:'Authorization',scheme:'bearer'});

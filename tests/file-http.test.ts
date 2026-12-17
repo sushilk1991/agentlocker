@@ -108,7 +108,7 @@ describe('file HTTP API in a bundled Worker with real local D1 and R2', () => {
 
  it('uses the same error for missing and ungranted files and blocks owner history routes', async () => {
   const responses = await Promise.all(['/private/hidden','/private/unknown'].map(p => request(`files/metadata?path=${p}`)));
-  const errors = await Promise.all(responses.map(async r => {expect(r.status).toBe(404); return (await r.json<any>()).error;}));
+  const errors = await Promise.all(responses.map(async r => {expect(r.status).toBe(403); return (await r.json<any>()).error;}));
   expect(errors[0]).toEqual(errors[1]);
   const response = await request('files/revisions?path=/mine/binary', 'GET', undefined, {authorization: `Bearer ${token}`}, true);
   expect(response.status).toBe(401);
@@ -170,7 +170,7 @@ describe('file HTTP API in a bundled Worker with real local D1 and R2', () => {
    const parent = await request('files?prefix=/', 'GET', undefined, {'idempotency-key': key()});
    expect(parent.status).toBe(202); expect((await parent.json<any>()).status).toBe('pending');
    const unrelated = await request('files?prefix=/private/');
-   expect(unrelated.status).toBe(200); expect((await unrelated.json<any>()).files).toEqual([]);
+   expect(unrelated.status).toBe(403); expect((await unrelated.json<any>()).error.code).toBe("access_denied");
   } finally { await f.db.prepare("DELETE FROM approval_rules WHERE id IN('new-write-rule','list-rule')").run(); }
  });
 
@@ -179,7 +179,7 @@ describe('file HTTP API in a bundled Worker with real local D1 and R2', () => {
   const {results} = await f.db.prepare('SELECT * FROM audit_events WHERE agent_id=?').bind(actor.agentId!).all();
   expect(results).toEqual(expect.arrayContaining([
    expect.objectContaining({operation: 'file.write', result: 'written', token_id: actor.tokenId}),
-   expect.objectContaining({operation: 'file.metadata', decision: 'deny', result: 'not_found_or_not_allowed'}),
+   expect.objectContaining({operation: 'file.metadata', decision: 'deny', result: 'access_denied'}),
    expect.objectContaining({decision: 'deny', result: 'invalid_path'}),
   ]));
   const text = JSON.stringify(results);

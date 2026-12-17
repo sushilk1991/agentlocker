@@ -1,4 +1,5 @@
-import { active, requireFolder, requireOwner, requiresReview } from './auth';
+import { accessPredicate, authorize, authorizeList } from './access';
+import { active, requireOwner, requiresReview } from './auth';
 import { audit, auditStatement } from './audit';
 import { fileBytes } from './files';
 import { changedOne, storageError } from './file-transaction';
@@ -31,13 +32,8 @@ export async function fileAction(c: Context, id: string) {
  const a = await one(c, 'SELECT * FROM actions WHERE id=?', id);
  assert(a && (c.actor.kind === 'owner' || a.agent_id === c.actor.agentId), 'not_found_or_not_allowed', 404);
  assert(['file.write','file.delete','file.restore','file.read','files.list'].includes(a.operation), 'not_found_or_not_allowed', 404);
- if (c.actor.kind !== 'owner') {
-  if (a.operation === 'files.list') {
-   const allowed = await one(c, `SELECT 1 FROM folder_grants WHERE agent_id=? AND read=1 AND (expires_at IS NULL OR expires_at>${NOW})
-    AND (substr(?,1,length(prefix))=prefix OR substr(prefix,1,length(?))=?)`, c.actor.agentId, a.target, a.target, a.target);
-   assert(allowed, 'not_found_or_not_allowed', 404);
-  } else await requireFolder(c, a.target, a.operation === 'file.delete' ? 'delete' : a.operation === 'file.read' ? 'read' : 'write');
- }
+ if (a.operation==='files.list') await authorizeList(c,a.target);
+ else await authorize(c,a.operation==='file.delete'?'delete':a.operation==='file.read'?'read':'write',a.target);
  await audit(c, 'action.get', a.target, 'allow', 'read', {actionId: a.id});
  return summary(a);
 }
@@ -51,7 +47,7 @@ async function replay(c: Context, key: string, digest: string) {
 }
 
 export async function submitWrite(c: Context, p: string, data: Uint8Array, mediaType: string, expected: string | null, key: string) {
- path(p); await requireFolder(c, p, 'write'); idempotencyKey(key);
+ path(p); await authorize(c, 'write', p); idempotencyKey(key);
  assert(data.length <= LIMITS.file, 'too_large', 413);
  assert(typeof mediaType === 'string' && mediaType.length > 0 && mediaType.length <= 200 && !/[\p{Cc}]/u.test(mediaType), 'invalid_media_type');
  assert(expected === null || typeof expected === 'string' && expected.length > 0 && expected.length <= 100, 'invalid_revision');
@@ -59,7 +55,7 @@ export async function submitWrite(c: Context, p: string, data: Uint8Array, media
  return submit(c, input, key, data);
 }
 export async function submitDelete(c: Context, p: string, expected: string, key: string) {
- path(p); await requireFolder(c, p, 'delete'); idempotencyKey(key);
+ path(p); await authorize(c, 'delete', p); idempotencyKey(key);
  assert(typeof expected === 'string' && expected.length > 0 && expected.length <= 100, 'invalid_revision');
  return submit(c, {operation: 'file.delete', path: p, expected_revision: expected}, key);
 }
@@ -88,8 +84,8 @@ async function submit(c: Context, base: FileInput, key: string, data?: Uint8Arra
  const s = await settings(c); assert(!s.maintenance && s.setup_complete, 'maintenance', 503);
  const f = await one(c, `SELECT f.*,r.hash,r.length FROM files f LEFT JOIN file_revisions r ON r.id=f.current_revision_id WHERE f.path=?`, base.path);
  assert((f?.current_revision_id ?? null) === base.expected_revision, 'revision_conflict', 409);
- if (base.operation !== 'file.restore') assert(!f?.deleted_at, 'not_found_or_not_allowed', 404);
- if (base.operation === 'file.delete') assert(f?.current_revision_id, 'not_found_or_not_allowed', 404);
+ if (base.operation !== 'file.restore') assert(!f?.deleted_at, 'not_found', 404);
+ if (base.operation === 'file.delete') assert(f?.current_revision_id, 'not_found', 404);
  const id = opaqueId(), revision = data ? opaqueId() : undefined;
  const input: FileInput = {...base, ...(f ? {file_id:f.id} : {}), ...(revision ? {revision} : {}), previous_hash: f?.hash, previous_length: f?.length};
  const digest = await sha(canonical({input, config_version: s.config_version, agent_id: c.actor.agentId ?? null, token_id: c.actor.tokenId ?? null}));
@@ -154,9 +150,8 @@ export async function executeFileAction(c: Context, id: string, claimId?: string
  const actor = a.agent_id ? {kind: 'agent' as const, agentId: a.agent_id, tokenId: a.token_id,
   name: (await one(c, 'SELECT name FROM agents WHERE id=?', a.agent_id))?.name ?? 'Agent'} : {kind: 'owner' as const, name: 'Owner'};
  const execution = {...c, actor};
- await active(execution);
  const permission = input.operation === 'file.delete' ? 'delete' : 'write';
- await requireFolder(execution, input.path, permission);
+ await authorize(execution, permission, input.path);
  await audit(execution, input.operation, input.path, 'allow', 'intent', {actionId: id, metadata: {original_request_id: a.request_id}});
  if (input.revision) {
   const {r} = await fileBytes(execution, input.revision);
@@ -171,8 +166,7 @@ export async function executeFileAction(c: Context, id: string, claimId?: string
    AND (a.approval_id IS NULL OR EXISTS(SELECT 1 FROM approvals p WHERE p.id=a.approval_id AND p.action_id=a.id AND p.state='approved'))
    AND (a.agent_id IS NULL OR EXISTS(SELECT 1 FROM agent_tokens t JOIN agents g ON g.id=t.agent_id
     WHERE t.id=a.token_id AND t.agent_id=a.agent_id AND t.revoked_at IS NULL AND t.expires_at>${NOW} AND g.status='enabled'
-    AND EXISTS(SELECT 1 FROM folder_grants fg WHERE fg.agent_id=a.agent_id AND fg."${permission}"=1
-     AND (fg.expires_at IS NULL OR fg.expires_at>${NOW}) AND substr(a.target,1,length(fg.prefix))=fg.prefix)))
+    AND ${accessPredicate(permission,'a.agent_id','a.target')}))
    AND EXISTS(SELECT 1 FROM files f WHERE f.path=a.target AND f.current_revision_id IS a.target_revision ${input.operation === 'file.restore' ? '' : 'AND f.deleted_at IS NULL'})
    ${input.source_revision ? `AND EXISTS(SELECT 1 FROM file_revisions r WHERE r.id=? AND r.uploaded=1 AND r.published_at IS NOT NULL AND (r.retain_until IS NULL OR r.retain_until>${NOW}))` : ''}
    ${input.revision ? 'AND EXISTS(SELECT 1 FROM file_revisions r WHERE r.id=? AND r.action_id=a.id AND r.uploaded=1)' : ''}`,

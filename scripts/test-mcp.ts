@@ -144,7 +144,7 @@ try {
   ['locker_identity',{actor_id:second.a.id},'invalid_arguments'],
   ['locker_file_read',{path:123},'invalid_arguments'],
   ['locker_file_read',{path:'/mine/../other/key'},'invalid_path'],
-  ['locker_file_read',{path:'/other/private'},'not_found_or_not_allowed'],
+  ['locker_file_read',{path:'/other/private'},'access_denied'],
   ['locker_file_read',{path:'/mine/binary',owner_token:r.owner},'invalid_arguments'],
   ['locker_file_write',{...writeArgs,base64:undefined,text:'x',expected_revision:read.revision},'revision_precondition_required'],
   ['locker_action_get',{action_id:written.id,wait_seconds:21},'invalid_arguments'],
@@ -169,7 +169,7 @@ try {
  await rejected(other,'locker_action_get',{action_id:send.id},'not_found_or_not_allowed');
  assert.equal((await decision(deletion,'approve')).status,'ready');
  const deleted=await terminal(client,deletion.id);assert.equal(deleted.status,'succeeded');assert.equal(deleted.approval.state,'approved');
- await rejected(client,'locker_file_read',{path:'/mine/binary'},'not_found_or_not_allowed');
+ await rejected(client,'locker_file_read',{path:'/mine/binary'},'not_found');
  assert.equal((await http('files/content?path=/mine/binary',first.t.token)).status,404);
  const history=await owner('files/revisions?path=/mine/binary');assert(history.revisions.some((revision:any)=>revision.revision===read.revision&&!revision.current));
  assert.equal((await decision(send,'approve')).status,'ready');

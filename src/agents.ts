@@ -1,7 +1,7 @@
 import { auditStatement } from './audit';
-import { bump, requireOwner } from './auth';
-import { path, sha } from './security';
-import { assert, Context, LockerError, NOW, one, opaqueId, Row, statement } from './types';
+import { requireOwner } from './auth';
+import { sha } from './security';
+import { assert, Context, NOW, one, opaqueId, Row, statement } from './types';
 
 const DAY = 86400000;
 const text = (value: unknown, max: number) => typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/[\p{Cc}]/u.test(value);
@@ -81,45 +81,4 @@ export async function setAgentStatus(c: Context, agentId: string, status: 'enabl
  ]);
 }
 
-export interface FolderGrant {prefix: string; read: boolean; write: boolean; delete: boolean; expires_at?: number | null}
-export interface SecretGrant {secret_id: string; read: true; expires_at?: number | null}
-
-export async function replaceGrants(c: Context, agentId: string, expectedVersion: number, folders: FolderGrant[], secrets: SecretGrant[]) {
- const a = await agent(c, agentId);
- assert(a.status !== 'revoked', 'agent_revoked', 409);
- assert(Number.isSafeInteger(expectedVersion) && expectedVersion >= 1, 'invalid_version');
- assert(Array.isArray(folders) && Array.isArray(secrets) && folders.length <= 100 && secrets.length <= 100, 'invalid_grants');
- const seen = new Set<string>();
- const expiry = (value: unknown) => assert(value == null || (Number.isSafeInteger(value) && Number(value) > 0), 'invalid_grant_expiry');
- for (const g of folders) {
-  assert(g && typeof g === 'object', 'invalid_grant');
-  path(g.prefix, true);
-  assert(['read','write','delete'].every(k => typeof g[k as keyof FolderGrant] === 'boolean'), 'invalid_grant');
-  expiry(g.expires_at);
-  assert(!seen.has(g.prefix), 'duplicate_grant'); seen.add(g.prefix);
- }
- seen.clear();
- for (const g of secrets) {
-  assert(g && typeof g.secret_id === 'string' && g.read === true, 'invalid_grant');
-  expiry(g.expires_at);
-  assert(!seen.has(g.secret_id), 'duplicate_grant'); seen.add(g.secret_id);
- }
- try {
-  await c.env.DB.batch([
-   // agent_version_step aborts the whole batch for a stale expected version.
-   statement(c, 'UPDATE agents SET version=? WHERE id=?', expectedVersion + 1, agentId),
-   statement(c, 'DELETE FROM folder_grants WHERE agent_id=?', agentId),
-   statement(c, 'DELETE FROM secret_grants WHERE agent_id=?', agentId),
-   ...folders.map(g => statement(c, `INSERT INTO folder_grants(id,agent_id,prefix,read,write,"delete",expires_at,version,created_at) VALUES(?,?,?,?,?,?,?,?,${NOW})`, opaqueId(), agentId, g.prefix, +g.read, +g.write, +g.delete, g.expires_at, expectedVersion + 1)),
-   ...secrets.map(g => statement(c, `INSERT INTO secret_grants(id,agent_id,secret_id,read,expires_at,version,created_at) VALUES(?,?,?,1,?,?,${NOW})`, opaqueId(), agentId, g.secret_id, g.expires_at, expectedVersion + 1)),
-   bump(c),
-   // Config version is conservative: all work checked against an older policy is stale.
-   ...invalidateStatements(c, 'config_version!=(SELECT config_version FROM settings WHERE id=1)', [], 'policy_changed'),
-   auditStatement(c, 'grants.replace', agentId, 'allow', 'updated', {metadata: {version: expectedVersion + 1}}),
-  ]);
- } catch (error) {
-  if (String(error).includes('version_conflict')) throw new LockerError('version_conflict', 409);
-  throw error;
- }
- return {version: expectedVersion + 1};
-}
+export { replaceGrants, type FolderGrant, type SecretGrant } from './access';

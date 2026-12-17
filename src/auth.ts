@@ -1,4 +1,5 @@
-import { all, assert, Context, Identity, NOW, one, Row, settings, statement } from './types';
+import { authorize, decide, grantSummary, Permission, verdict } from './access';
+import { all, assert, Context, Identity, LockerError, NOW, one, Row, settings, statement } from './types';
 import { equalToken, matches, path, sha } from './security';
 import { audit } from './audit';
 export { audit, auditStatement } from './audit';
@@ -10,8 +11,11 @@ export async function authenticate(c: Context,request: Request,owner: boolean): 
  const token=auth.slice(7);
  if(owner){assert(c.env.OWNER_TOKEN?.length>=43,'not_configured',503);assert(!token.startsWith('al_')&&await equalToken(token,c.env.OWNER_TOKEN),'unauthorized',401);return {kind:'owner',name:'Owner'};}
  assert(/^al_[0-9a-f]{64}$/.test(token),'unauthorized',401);
- const row=await one(c,`SELECT t.id,t.agent_id,t.expires_at,a.name FROM agent_tokens t JOIN agents a ON a.id=t.agent_id WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>${NOW} AND a.status='enabled'`,await sha(token));
- assert(row,'unauthorized',401);return {kind:'agent',agentId:row.agent_id,tokenId:row.id,name:row.name,expiresAt:row.expires_at};
+ const row=await one(c,`SELECT t.id,t.agent_id,t.expires_at,a.name,a.status FROM agent_tokens t JOIN agents a ON a.id=t.agent_id WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>${NOW} AND a.status!='revoked'`,await sha(token));
+ assert(row,'unauthorized',401);
+ const identity: Identity={kind:'agent',agentId:row.agent_id,tokenId:row.id,name:row.name,expiresAt:row.expires_at};
+ if(row.status==='disabled')throw new LockerError('agent_disabled',403,'Agent is off.',undefined,identity);
+ return identity;
 }
 export async function rate(c: Context,identity: string,cls: string,max: number) {
  const r=await one(c,`INSERT INTO rate_windows(identity,class,bucket,count,expires_at) VALUES(?,?,CAST(${NOW}/60000 AS INTEGER),1,${NOW}+120000) ON CONFLICT(identity,class,bucket) DO UPDATE SET count=count+1 RETURNING count`,identity,cls);
@@ -19,24 +23,24 @@ export async function rate(c: Context,identity: string,cls: string,max: number) 
 }
 export async function grants(c: Context) {
  await active(c);
- return {folders:await all(c,`SELECT prefix,read,write,"delete",expires_at FROM folder_grants WHERE agent_id=? AND (expires_at IS NULL OR expires_at>${NOW})`,c.actor.agentId),
+ return {...await grantSummary(c),
  secrets:await all(c,`SELECT s.id,s.name,g.read,g.expires_at FROM secret_grants g JOIN secrets s ON s.id=g.secret_id WHERE (SELECT keys_enabled FROM settings WHERE id=1)=1 AND g.agent_id=? AND s.enabled=1 AND (g.expires_at IS NULL OR g.expires_at>${NOW})`,c.actor.agentId)};
 }
 export async function identity(c: Context) {
  assert(c.actor.kind==='agent','forbidden',403);
  const effective=await grants(c);
  await audit(c,'identity.read','/','allow','read');
- return {agent:{id:c.actor.agentId,name:c.actor.name},token:{id:c.actor.tokenId,expires_at:c.actor.expiresAt},grants:effective};
+ return {agent:{id:c.actor.agentId,name:c.actor.name},token:{id:c.actor.tokenId,expires_at:c.actor.expiresAt},grants:effective,notice:'Some paths inside may be blocked.'};
 }
-export async function folderAllowed(c: Context,target: string,permission: 'read'|'write'|'delete') {
+// Compatibility for callers of the old boolean helpers.
+export async function folderAllowed(c: Context,target: string,permission: Permission) {
  path(target,target.endsWith('/'));
- assert(['read','write','delete'].includes(permission),'invalid_permission');
  if(c.actor.kind==='owner')return true;
- await active(c);
- const gs=await all(c,`SELECT prefix FROM folder_grants WHERE agent_id=? AND "${permission}"=1 AND (expires_at IS NULL OR expires_at>${NOW})`,c.actor.agentId);
- return gs.some(g=>matches(g.prefix,target));
+ const result=verdict(await decide(c,target),permission);
+ if(!result.ok && (result.deniedBy==='credential_revoked'||result.deniedBy==='agent_disabled'))throw new LockerError(result.deniedBy,403);
+ return result.ok;
 }
-export async function requireFolder(c: Context,target: string,permission: 'read'|'write'|'delete') { assert(await folderAllowed(c,target,permission),'not_found_or_not_allowed',404); }
+export const requireFolder = (c:Context,target:string,permission:Permission)=>authorize(c,permission,target);
 export async function requireKeys(c: Context) {
  assert((await settings(c)).keys_enabled,'feature_disabled',404);
 }
@@ -54,8 +58,8 @@ export async function requiresReview(c: Context,operation: string,target: string
 export async function active(c: Context) {
  if(c.actor.kind==='owner')return;
  assert(c.actor.kind==='agent'&&c.actor.agentId&&c.actor.tokenId,'unauthorized',401);
- const t=await one(c,`SELECT t.id FROM agent_tokens t JOIN agents a ON a.id=t.agent_id WHERE t.id=? AND t.agent_id=? AND t.revoked_at IS NULL AND t.expires_at>${NOW} AND a.status='enabled'`,c.actor.tokenId,c.actor.agentId);
- assert(t,'credential_revoked',403);
+ const t=await one(c,`SELECT t.id,a.status FROM agent_tokens t JOIN agents a ON a.id=t.agent_id WHERE t.id=? AND t.agent_id=? AND t.revoked_at IS NULL AND t.expires_at>${NOW} AND a.status!='revoked'`,c.actor.tokenId,c.actor.agentId);
+ assert(t,'credential_revoked',403);assert(t.status==='enabled','agent_disabled',403);
 }
 export async function invalidate(c: Context,reason='policy_changed') {
  await c.env.DB.batch([
