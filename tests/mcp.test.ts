@@ -11,7 +11,7 @@ import { replaceGrants } from '../src/agents';
 describe('published MCP argument schemas',()=> {
  const validator=new AjvJsonSchemaValidator();
  const examples:Record<string,Record<string,unknown>>={
-  locker_identity:{},locker_files_list:{prefix:'/mine/'},locker_file_read:{path:'/mine/file'},
+  locker_identity:{},locker_search:{q:'notes'},locker_files_list:{prefix:'/mine/'},locker_file_read:{path:'/mine/file'},
   locker_file_write:{path:'/mine/file',text:'hi',media_type:'text/plain',create_only:true,idempotency_key:'test-key-12345678'},
   locker_file_delete:{path:'/mine/file',expected_revision:'revision',idempotency_key:'test-key-12345678'},
   locker_secrets_list:{},locker_proxy_request:{secret:'provider',url:'https://api.example.com/send',method:'GET',idempotency_key:'test-key-12345678'},
@@ -47,7 +47,7 @@ describe('MCP calls use the shared D1/R2 policy and approval services',()=> {
   expect(JSON.stringify(bad)).not.toContain(CANARY);
   const denied=await callTool(agent.c,'locker_file_read',{path:'/outside/private'});
   expect(denied).toMatchObject({isError:true,structuredContent:{error:{code:'access_denied'}}});
-  const event=await f.db.prepare("SELECT * FROM audit_events WHERE operation='mcp.locker_file_read' AND decision='deny' ORDER BY id DESC LIMIT 1").first<any>();
+  const event=await f.db.prepare("SELECT * FROM audit_events WHERE operation='file.read' AND decision='deny' ORDER BY id DESC LIMIT 1").first<any>();
   expect(event).toMatchObject({agent_id:agent.a.id,token_id:agent.t.id,target:'/outside/private'});
  });
  it('requires approval for replacement and returns the exact completed file revision',async()=> {

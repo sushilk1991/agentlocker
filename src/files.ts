@@ -1,6 +1,6 @@
 import { all, assert, Context, LIMITS, NOW, one, Row } from './types';
 import { accessPredicate, authorize, authorizeList, ownerFileFlags } from './access';
-import { active, requireOwner, requiresReview } from './auth';
+import { active, requireOwner } from './auth';
 import { audit } from './audit';
 import { base64, bounded, canonical, open, path, seal, sha, unbase64 } from './security';
 export { submitRestore as restore } from './file-actions';
@@ -52,37 +52,9 @@ export function download(data: Uint8Array, r: Row) {
 export const pageLimit = (limit: number) => assert(Number.isInteger(limit) && limit >= 1 && limit <= 100, 'invalid_limit');
 const identity = (c: Context) => c.actor.kind === 'owner' ? 'owner' : `agent:${c.actor.agentId}`;
 
-export function searchQuery(query?: string) {
- if (query===undefined) return;
- assert(typeof query==='string' && query.trim().length>0 && query.length<=128 && !/[\p{Cc}\p{Cs}]/u.test(query),'invalid_query');
- return query;
-}
-
-// Search scans a bounded page of already-readable candidates. Do not create a
-// second copy of private text in D1 or expose a read-gated body through a snippet.
-async function searchPage(c: Context, rows: Row[], query: string) {
- const needle=query.toLowerCase(), matches=[];
- for (const row of rows) {
-  const item=fileMetadata(row);
-  if (item.path.toLowerCase().includes(needle)) {matches.push(item);continue;}
-  if (!/^text\/(plain|markdown)(;|$)/i.test(row.media_type) && !/\.(md|markdown|txt)$/i.test(row.path)) continue;
-  if (await requiresReview(c,'file.read',row.path)) continue;
-  const {data}=await fileBytes(c,row.current_revision_id);
-  const text=new TextDecoder().decode(data);
-  const at=text.toLowerCase().indexOf(needle);
-  if (at>=0) matches.push({...item,snippet:text.slice(Math.max(0,at-60),at+needle.length+60)});
- }
- return matches;
-}
-
-export async function listFiles(c: Context, prefix: string, limit = 50, cursor?: string, tombstones = false, query?: string) {
+export async function listFiles(c: Context, prefix: string, limit = 50, cursor?: string, tombstones = false) {
  path(prefix, true); pageLimit(limit); await authorizeList(c,prefix);
  if (tombstones) requireOwner(c);
- if (searchQuery(query)!==undefined) {
-  limit=Math.min(limit,8);
-  tombstones=false;
-  await audit(c,'files.search',prefix,'allow','intent');
- }
  const version = await one(c, 'SELECT config_version FROM settings WHERE id=1');
  let after = '';
  if (cursor) {
@@ -90,7 +62,7 @@ export async function listFiles(c: Context, prefix: string, limit = 50, cursor?:
    assert(cursor.length <= 8192, 'invalid_cursor');
    const envelope = JSON.parse(new TextDecoder().decode(unbase64(cursor)));
    const value = JSON.parse(await open(c.env, 'files.cursor', identity(c), 1, envelope.cipher, envelope.nonce, envelope.keyVersion));
-   assert(value.prefix === prefix && value.query===query && value.version === version?.config_version && value.tombstones === tombstones, 'invalid_cursor');
+   assert(value.prefix === prefix && value.query===undefined && value.version === version?.config_version && value.tombstones === tombstones, 'invalid_cursor');
    after = path(value.after);
   } catch { assert(false, 'invalid_cursor'); }
  }
@@ -102,19 +74,10 @@ export async function listFiles(c: Context, prefix: string, limit = 50, cursor?:
   AND substr(f.path,1,length(?))=? AND f.path>? ${condition} ORDER BY f.path LIMIT ?`,
  c.actor.agentId, prefix, prefix, after, limit + 1);
  const next = rows.length > limit ? base64(new TextEncoder().encode(JSON.stringify(await seal(c.env, 'files.cursor', identity(c), 1,
-  canonical({prefix, query, after: rows[limit - 1].path, version: version?.config_version, tombstones}))))) : null;
- const page=rows.slice(0,limit);
- const files=query ? await searchPage(c,page,query) : page.map(fileMetadata);
- if (query && !owner) {
-  // A lock, expiry or review rule may have changed during the R2 reads.
-  await authorizeList(c,prefix);
-  const visible=await readablePaths(c,files.map(f=>f.path));
-  assert(await one(c,'SELECT 1 FROM settings WHERE id=1 AND config_version=?',version?.config_version),'policy_changed',409);
-  await audit(c,'files.search',prefix,'allow','listed');
-  return {files:files.filter(f=>visible.has(f.path)),cursor:next};
- }
+  canonical({prefix, after: rows[limit - 1].path, version: version?.config_version, tombstones}))))) : null;
+ const files=rows.slice(0,limit).map(fileMetadata);
  await active(c);
- await audit(c,query?'files.search':'files.list',prefix,'allow','listed');
+ await audit(c,'files.list',prefix,'allow','listed');
  return {files,cursor:next};
 }
 
