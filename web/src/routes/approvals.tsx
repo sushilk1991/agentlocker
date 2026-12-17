@@ -14,13 +14,13 @@ import { Badge } from '../components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 
 export default function Approvals() {
- const {api} = useSession(), client = useQueryClient();
+ const {api, keysEnabled} = useSession(), client = useQueryClient();
  const {overview, visible} = useOutletContext<{overview?: Overview; visible: boolean}>();
  const [state, setState] = useState('pending'), [offset, setOffset] = useState(0), [selected, setSelected] = useState<string[]>([]);
  const [reason, setReason] = useState(''), [result, setResult] = useState<DecisionResult>(), [states, setStates] = useState<Record<string, ActionState>>({});
  const [confirm, setConfirm] = useState<{description: string; run: () => void}>();
  const [now, setNow] = useState(Date.now());
- const list = useQuery({queryKey: ['approvals', state, offset, overview?.pending_version], queryFn: ({signal}) => api.approvals(state, offset, signal), placeholderData: keepPreviousData, enabled: visible});
+ const list = useQuery({queryKey: ['approvals', keysEnabled, state, offset, overview?.pending_version], queryFn: ({signal}) => api.approvals(state, offset, signal), placeholderData: keepPreviousData, enabled: visible});
  const reviews = useQueries({queries: selected.map(id => ({queryKey: ['review', id], queryFn: ({signal}: {signal: AbortSignal}) => loadReview(api, id, signal), staleTime: Infinity, gcTime: 0, refetchOnReconnect: false}))});
  const statuses = useQuery({queryKey: ['review-states', selected, overview?.pending_version], queryFn: async ({signal}) => {
   const entries = await Promise.all(selected.map(async id => {
@@ -65,8 +65,8 @@ export default function Approvals() {
  }
  return <>
   <p className="page-description">A clear view before anything changes. Review each complete request, then approve or deny.</p>
-  <div className="summary-cards"><div className="panel summary-card"><span className="icon-wash"><Inbox size={20} /></span><div><p>Awaiting your review</p><strong>{overview?.pending_count ?? '–'}</strong></div></div><div className="panel summary-card"><span className="icon-wash"><Clock3 size={20} /></span><div><p>Oldest pending request</p><strong>{overview?.oldest_pending_at ? Math.max(0, Math.floor((Date.now() - overview.oldest_pending_at) / 60000)) + ' min' : 'None'}</strong></div></div></div>
-  <div className="queue-heading"><div><h2>Review requests</h2><p>Nothing starts selected. Every send, deletion, and replacement needs a decision.</p></div><div><label htmlFor="approval-state">Show approvals</label><select id="approval-state" value={state} onChange={event => {setState(event.target.value); setOffset(0);}}>{['pending', 'all', 'approved', 'denied', 'expired', 'invalidated'].map(value => <option key={value} value={value}>{value === 'all' ? 'All states' : value[0].toUpperCase() + value.slice(1)}</option>)}</select></div></div>
+  <div className="summary-cards"><div className="panel summary-card"><span className="icon-wash"><Inbox size={20} /></span><div><p>Awaiting your review</p><strong id="pending-count">{overview?.pending_count ?? '–'}<span className="sr-only"> pending approvals</span></strong></div></div><div className="panel summary-card"><span className="icon-wash"><Clock3 size={20} /></span><div><p>Oldest pending request</p><strong>{overview?.oldest_pending_at ? Math.max(0, Math.floor((Date.now() - overview.oldest_pending_at) / 60000)) + ' min' : 'None'}</strong></div></div></div>
+  <div className="queue-heading"><div><h2>Review requests</h2><p>Nothing starts selected. Folder rules determine what needs review.{keysEnabled && ' Every proxy send needs a decision.'}</p></div><div><label htmlFor="approval-state">Show approvals</label><select id="approval-state" value={state} onChange={event => {setState(event.target.value); setOffset(0);}}>{['pending', 'all', 'approved', 'denied', 'expired', 'invalidated'].map(value => <option key={value} value={value}>{value === 'all' ? 'All states' : value[0].toUpperCase() + value.slice(1)}</option>)}</select></div></div>
   {list.isLoading && <Skeleton />}{list.error && <p role="alert" className="warning">{visibleText(list.error.message)} {list.data && 'Showing the last successful list.'}</p>}
   <div id="approval-list" aria-busy={list.isFetching}>{!list.isLoading && !list.error && list.data?.approvals.length === 0 && <div className="panel empty"><span className="empty-icon"><CheckCheck size={30} /></span><h3>All clear for now</h3><p>No requests in this view. New requests will appear here automatically.</p><p className="hint">Approvals wait in this app and expire if unanswered.</p></div>}
    {[...groups].map(([group, items]) => <section className="panel queue-group" key={group} aria-label={visibleText(group)}><h3>{visibleText(group)} <Badge>{items.length}</Badge></h3><Table><TableHeader><TableRow><TableHead>Select and review</TableHead><TableHead>State</TableHead></TableRow></TableHeader><TableBody>{items.map(item => <TableRow key={item.approval_id}>

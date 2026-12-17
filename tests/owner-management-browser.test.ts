@@ -3,7 +3,7 @@ import { chromium, expect as ui, type Browser, type Page, type Request } from '@
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { database } from './helpers';
-import { browserMatrix } from './browser-helpers';
+import { browserMatrix, expectNoPageOverflow } from './browser-helpers';
 import { key, setupAgent } from './approval-helpers';
 import { submitWrite, submitDelete } from '../src/file-actions';
 import { agentGrants } from '../src/owner';
@@ -13,23 +13,114 @@ import { saveSecret } from '../src/secrets';
 const origin = 'http://127.0.0.1:18766';
 describe.each(browserMatrix)('React owner management at $width px in $theme with real Worker, D1, R2', ({width, theme}) => {
  let f: Awaited<ReturnType<typeof database>>, browser: Browser, page: Page;
- beforeAll(async () => {f = await database(true, true, undefined, origin); browser = await chromium.launch({headless: true}); page = await browser.newPage({viewport: {width, height: 900}, colorScheme: theme}); page.setDefaultTimeout(5000);});
+ beforeAll(async () => {f = await database(true, true, undefined, origin); browser = await chromium.launch({headless: true, args: ['--disable-features=MacAppCodeSignClone']}); page = await browser.newPage({viewport: {width, height: 900}, colorScheme: theme}); page.setDefaultTimeout(5000);});
  beforeEach(async () => {if (page.url().startsWith(origin)) await page.evaluate(() => localStorage.removeItem('locker-theme'));});
  afterAll(async () => {await browser?.close(); await f?.runtime.dispose();});
  async function login(route: string) {
   await page.goto(origin + route); await page.getByLabel('Owner token', {exact: true}).fill(f.env.OWNER_TOKEN); await page.getByRole('button', {name: 'Sign in', exact: true}).click();
  }
- async function nav(name: string) {if (width === 390) await page.getByRole('button', {name: 'Open navigation'}).click(); await page.getByRole('link', name === 'Approvals' ? {name: /^Approvals/} : {name, exact: true}).click();}
+ async function nav(name: string) {
+  if (width === 390) await page.getByRole('button', {name: 'Open navigation'}).click();
+  if (name === 'Keys' || name === 'Policy') {
+   await page.getByRole('link', {name: 'Settings', exact: true}).click();
+   await page.getByRole('link', {name: name === 'Keys' ? 'Keys' : 'Extra approval rules', exact: true}).click();
+  } else if (name === 'Approvals') {
+   await page.getByRole('link', {name: /^Activity/}).click();
+   await page.getByRole('link', {name: /^Needs you/}).click();
+  } else await page.getByRole('link', {name, exact: true}).click();
+ }
  async function confirm() {await page.getByRole('alertdialog').getByRole('button', {name: 'Confirm decision', exact: true}).click();}
  async function logout() {
   if (width === 390) await page.getByRole('button', {name: 'Open navigation'}).click();
   await page.getByRole('button', {name: 'Sign out', exact: true}).click(); await ui(page.getByRole('heading', {name: 'Sign in to your locker'})).toBeVisible();
  }
  async function downloaded(button: ReturnType<Page['getByRole']>) {const waiting = page.waitForEvent('download'); await button.click(); const file = await waiting; return {name: file.suggestedFilename(), bytes: await readFile((await file.path())!)};}
- const fileCard = (path: string) => page.locator('#file-list article').filter({has: page.getByRole('heading', {name: path, exact: true})});
+ async function openFile(path: string) {
+  await page.getByRole('button', {name: 'Open ' + path, exact: true}).click();
+  const reader = page.locator('#reader');
+  await ui(reader.getByRole('heading', {name: path.split('/').at(-1), exact: true})).toBeVisible();
+  return reader;
+ }
  async function owner(route: string, method: string, body: unknown) {
   return f.runtime.dispatchFetch(origin + '/api/v1/owner/' + route, {method, headers: {authorization: 'Bearer ' + f.env.OWNER_TOKEN, 'content-type': 'application/json', 'idempotency-key': key()}, body: JSON.stringify(body)});
  }
+ it('starts in Files with Keys off and persists the owner’s advanced setting between sessions', async () => {
+  // Start without the legacy fixture's opt-in. The real setup creates the settings row.
+  await f.db.prepare('DELETE FROM settings').run();
+  await login('/');
+  await page.getByLabel('I saved my owner token').check();
+  await page.getByRole('button', {name: 'Confirm and finish setup'}).click();
+  await ui(page).toHaveURL(origin + '/files');
+  await ui(page.getByText('No files yet')).toBeVisible();
+  if (width === 390) await page.getByRole('button', {name: 'Open navigation'}).click();
+  await ui(page.getByRole('link', {name: /^(Keys|Approvals)$/})).toHaveCount(0);
+  await page.getByRole('link', {name: 'Settings', exact: true}).click();
+  const toggle = page.getByRole('switch', {name: 'Keys (advanced)'});
+  await ui(toggle).toHaveAttribute('aria-checked', 'false');
+  await ui(page.getByRole('link', {name: 'Keys', exact: true})).toHaveCount(0);
+  await expectNoPageOverflow(page);
+  await logout(); await login('/secrets');
+  await page.getByRole('link', {name: 'Turn on in Settings'}).click();
+  await toggle.click(); await ui(toggle).toHaveAttribute('aria-checked', 'true');
+  await ui(page.getByRole('link', {name: 'Key requests'})).toBeVisible();
+  await page.getByRole('link', {name: 'Keys', exact: true}).click();
+  await ui(page.getByLabel('Secret name', {exact: true})).toBeVisible();
+  await logout(); await login('/settings'); await ui(toggle).toHaveAttribute('aria-checked', 'true');
+  await toggle.click(); await ui(toggle).toHaveAttribute('aria-checked', 'false');
+  await ui(page.getByRole('link', {name: 'Key requests'})).toHaveCount(0);
+  await toggle.click(); await ui(toggle).toHaveAttribute('aria-checked', 'true'); await logout();
+ });
+ it('hides revision details and complete byte review until View raw', async () => {
+  const path = '/raw.txt', text = 'Preview text only';
+  const saved = await submitWrite(f.context(), path, new TextEncoder().encode(text), 'text/plain', null, key());
+  await login('/files'); const reader = await openFile(path);
+  await ui(reader.locator('.plain-text')).toHaveText(text);
+  await ui(reader.locator('.byte-review')).toHaveCount(0);
+  await ui(reader).not.toContainText('SHA-256');
+  await ui(reader).not.toContainText(saved.result_revision!);
+  await ui(reader).not.toContainText('text/plain');
+  await reader.getByRole('button', {name: 'View raw'}).click();
+  await ui(reader.getByRole('region', {name: 'Raw file'})).toContainText(saved.result_revision!);
+  await ui(reader.locator('.byte-review')).toContainText(Buffer.from(text).toString('base64'));
+  await reader.getByRole('button', {name: 'Hide raw'}).click();
+  await ui(reader.locator('.byte-review')).toHaveCount(0);
+  await expectNoPageOverflow(page); await logout();
+ });
+ it('shares a folder and blocks the agent on its very next file request, with keyboard focus restored', async () => {
+  const {a, t} = await setupAgent(f, false), path = '/mine/plan.txt';
+  await submitWrite(f.context(), path, new TextEncoder().encode('Draft'), 'text/plain', null, key());
+  const read = async () => {
+   const response = await f.runtime.dispatchFetch(origin + '/api/v1/files/content?' + new URLSearchParams({path}), {headers: {authorization: 'Bearer ' + t.token}});
+   await response.arrayBuffer(); return response.status;
+  };
+  await login('/files');
+  await page.getByRole('button', {name: 'Share /mine/', exact: true}).click();
+  const dialog = page.getByRole('dialog'), access = dialog.getByRole('combobox', {name: 'Access for ' + a.name, exact: true});
+  await ui(access).toHaveValue('edit');
+  const ask = dialog.getByRole('switch', {name: 'Ask before delete or overwrite'});
+  await ui(ask).toHaveAttribute('aria-checked', 'false');
+  await ask.click(); await ui(ask).toHaveAttribute('aria-checked', 'true');
+  await ask.click(); await ui(ask).toHaveAttribute('aria-checked', 'false');
+  await dialog.getByRole('button', {name: 'Done'}).click();
+  await page.getByRole('button', {name: 'Open /mine/'}).click();
+  const reader = await openFile(path), share = reader.getByRole('button', {name: 'Share ' + path});
+  expect(await read()).toBe(200);
+  await share.focus(); await page.keyboard.press('Enter');
+  await ui(dialog).toHaveAccessibleName('Share plan.txt');
+  await ui(page.locator('[data-primary]:visible')).toHaveCount(1);
+  await ui(access).toHaveValue('none');
+  await ui(access.locator('option[value=read]')).toBeDisabled();
+  await ui(dialog).toContainText('Inherits Can edit from /mine/');
+  await access.selectOption('blocked'); await ui(dialog.getByText('Saved', {exact: true})).toBeVisible();
+  await ui(access).toHaveValue('blocked'); expect(await read()).toBe(403);
+  await ui(dialog.getByRole('button', {name: 'Done'})).toBeEnabled();
+  await access.selectOption('none'); await ui(access).toHaveValue('none'); expect(await read()).toBe(200);
+  const lock = dialog.getByRole('switch', {name: 'Lock file'});
+  await lock.click(); await ui(lock).toHaveAttribute('aria-checked', 'true'); expect(await read()).toBe(403);
+  await ui(access).toBeEnabled(); await expectNoPageOverflow(page);
+  expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await page.keyboard.press('Escape'); await ui(share).toBeFocused(); await logout();
+ });
  it('creates, replaces, downloads, deletes, and restores exact bytes while keeping uploaded HTML inert', async () => {
   await login('/files');
   const path = '/browser/report.html', original = Buffer.concat([Buffer.from('<script>window.filePwned=1</script>'), Buffer.from([0, 255, 128])]), replacement = Buffer.from('replacement bytes');
@@ -38,18 +129,21 @@ describe.each(browserMatrix)('React owner management at $width px in $theme with
    if (request.url().includes('/owner/files/content?')) {if (request.method() === 'PUT') writes.push(request.headers()); if (request.method() === 'DELETE') deletes.push(request.headers());}
    if (request.url().endsWith('/owner/files/restore')) restores.push(request.postDataJSON());
   }; page.on('request', observe);
+  await page.getByText('Upload', {exact: true}).click();
   await page.getByLabel('File path', {exact: true}).fill(path); await page.getByLabel('File to upload').setInputFiles({name: 'report.html', mimeType: 'text/html', buffer: original});
-  await page.getByRole('button', {name: 'Upload file', exact: true}).click(); await ui(page.locator('#notice')).toContainText('File saved at revision');
+  await page.getByRole('button', {name: 'Upload file', exact: true}).click(); await ui(page.locator('#notice')).toContainText('File saved.');
   const first = (await f.db.prepare('SELECT current_revision_id FROM files WHERE path=?').bind(path).first<any>()).current_revision_id;
   expect(writes[0]['if-none-match']).toBe('*'); expect(writes[0]['if-match']).toBeUndefined();
+  await page.getByText('Go to folder', {exact: true}).click();
   await page.locator('#file-filter').getByLabel('Folder prefix', {exact: true}).fill('/browser/'); await page.getByRole('button', {name: 'Browse files', exact: true}).click();
-  const card = fileCard(path); await ui(card).toContainText('Author: Owner'); const attachment = await downloaded(card.getByRole('button', {name: 'Download file', exact: true}));
+  const card = await openFile(path); await ui(card).toContainText('Edited by Owner'); const attachment = await downloaded(card.getByRole('button', {name: 'Download file', exact: true}));
   expect(attachment.name).toBe('report.html'); expect(attachment.bytes.equals(original)).toBe(true); expect(await page.evaluate(() => 'filePwned' in window)).toBe(false);
   await card.getByRole('button', {name: 'Replace file', exact: true}).click(); await ui(page.locator('#file-precondition')).toContainText(first);
   await page.getByLabel('File to upload').setInputFiles({name: 'report.txt', mimeType: 'text/plain', buffer: replacement}); await page.getByRole('button', {name: 'Upload file', exact: true}).click();
   const digest = createHash('sha256').update(replacement).digest('hex'); await ui(page.getByRole('alertdialog')).toContainText(first); await ui(page.getByRole('alertdialog')).toContainText(digest); await confirm();
   await ui.poll(async () => (await f.db.prepare('SELECT current_revision_id FROM files WHERE path=?').bind(path).first<any>()).current_revision_id).not.toBe(first);
-  await ui(card).toContainText(digest); const second = (await f.db.prepare('SELECT current_revision_id FROM files WHERE path=?').bind(path).first<any>()).current_revision_id;
+  await ui(page.locator('#notice')).toContainText('File saved.');
+  await card.getByRole('button', {name: 'View raw'}).click(); await ui(card).toContainText(digest); const second = (await f.db.prepare('SELECT current_revision_id FROM files WHERE path=?').bind(path).first<any>()).current_revision_id;
   expect(writes[1]['if-match']).toBe('"' + first + '"'); expect(writes[1]['x-confirm-content-sha256']).toBe(digest);
   await card.getByRole('button', {name: 'Revisions and restore', exact: true}).click(); await ui(page.locator('#file-history')).toContainText('Restore deadline:');
   await card.getByRole('button', {name: 'Delete file', exact: true}).click(); await page.getByRole('alertdialog').getByRole('button', {name: 'Cancel', exact: true}).click(); expect(deletes).toHaveLength(0);
@@ -58,7 +152,7 @@ describe.each(browserMatrix)('React owner management at $width px in $theme with
   await ui(page.locator('#file-history')).toContainText('(tombstone)');
   const old = page.locator('#file-history section').filter({has: page.getByRole('heading', {name: first, exact: true})});
   expect((await downloaded(old.getByRole('button', {name: 'Download revision', exact: true}))).bytes.equals(original)).toBe(true);
-  await old.getByRole('button', {name: 'Restore revision', exact: true}).click(); await confirm(); await ui(page.locator('#notice')).toContainText('File restored as revision');
+  await old.getByRole('button', {name: 'Restore revision', exact: true}).click(); await confirm(); await ui(page.locator('#notice')).toContainText('File restored.');
   expect(restores[0]).toEqual({source_revision: first, expected_revision: second}); expect((await downloaded(card.getByRole('button', {name: 'Download file', exact: true}))).bytes.equals(original)).toBe(true);
   const restored = await f.db.prepare('SELECT current_revision_id,deleted_at FROM files WHERE path=?').bind(path).first<any>(); expect(restored.deleted_at).toBeNull(); expect([first, second].includes(restored.current_revision_id)).toBe(false);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -66,7 +160,7 @@ describe.each(browserMatrix)('React owner management at $width px in $theme with
  });
  it('refuses stale replace, delete, and restore preconditions and never refreshes an open upload draft', async () => {
   const path = '/browser/conflict.txt', first = await submitWrite(f.context(), path, new TextEncoder().encode('initial'), 'text/plain', null, key());
-  await login('/files'); const card = fileCard(path); await card.getByRole('button', {name: 'Replace file', exact: true}).click();
+  await login('/files?prefix=/browser/'); const card = await openFile(path); await card.getByRole('button', {name: 'Replace file', exact: true}).click();
   await page.getByLabel('File to upload').setInputFiles({name: 'new.txt', mimeType: 'text/plain', buffer: Buffer.from('stale replacement')});
   await card.getByRole('button', {name: 'Revisions and restore', exact: true}).click();
   const changed = await submitWrite(f.context(), path, new TextEncoder().encode('new current'), 'text/plain', first.result_revision!, key());
@@ -74,7 +168,11 @@ describe.each(browserMatrix)('React owner management at $width px in $theme with
   await ui(page.locator('#notice')).toContainText('The file revision has changed'); await ui(page.locator('#notice')).toContainText('Request'); await ui(page.locator('#file-precondition')).toContainText(first.result_revision!);
   await card.getByRole('button', {name: 'Delete file', exact: true}).click(); await confirm(); await ui(page.locator('#notice')).toContainText('The file revision has changed');
   // Reload the list to view the changed revision, then change it again before restore.
-  await page.getByRole('button', {name: 'Browse files', exact: true}).click(); await ui(card).toContainText(changed.result_revision!);
+  await page.getByText('Go to folder', {exact: true}).click();
+  const browsed = page.waitForResponse(response => response.url().includes('/owner/files?'));
+  await page.getByRole('button', {name: 'Browse files', exact: true}).click(); await browsed;
+  await ui(card.locator('.plain-text')).toHaveText('new current');
+  await card.getByRole('button', {name: 'View raw'}).click(); await ui(card).toContainText(changed.result_revision!);
   await card.getByRole('button', {name: 'Revisions and restore', exact: true}).click();
   const third = await submitWrite(f.context(), path, new TextEncoder().encode('third'), 'text/plain', changed.result_revision!, key());
   const old = page.locator('#file-history section').filter({has: page.getByRole('heading', {name: first.result_revision!, exact: true})});
@@ -117,7 +215,7 @@ describe.each(browserMatrix)('React owner management at $width px in $theme with
  });
  it('saves scoped rules, refuses stale Settings saves, reloads, and clears private state from Settings', async () => {
   await saveSecret(f.context(), {name: 'browser-policy', value: 'disposable-policy-key', hosts: ['api.example.com'], injection_header: 'authorization', scheme: 'bearer', enabled: false});
-  await login('/policy'); await ui(page.locator('#policy-version')).toContainText('Mandatory approvals: delete, replace, and every proxy send');
+  await login('/policy'); await ui(page.locator('#policy-version')).toContainText('Mandatory approvals: every proxy send');
   await page.getByRole('button', {name: 'Add rule', exact: true}).click(); const rule = page.locator('#policy-rules fieldset');
   await rule.getByLabel('Operation', {exact: true}).selectOption('file.read'); await rule.getByLabel('Folder prefix').fill('/private/');
   await page.getByRole('button', {name: 'Add rule', exact: true}).click(); await rule.nth(1).getByLabel('Operation', {exact: true}).selectOption('secrets.list'); await rule.nth(1).getByLabel('Secret scope').selectOption({label: 'browser-policy (disabled)'});

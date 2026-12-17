@@ -13,7 +13,7 @@ export function ApprovalReview({review, error, status, busy, changedHost, onDeci
  const {data, content, verified} = review, input = data.input;
  const reading = data.operation === 'file.read';
  const active = status === 'pending' && data.expires_at > Date.now();
- const reason = data.operation === 'proxy.request' ? 'Every outbound request needs approval.' : data.operation === 'file.delete' ? 'Every deletion needs approval.' : data.operation === 'file.write' && input.expected_revision ? 'Replacing an existing revision needs approval.' : 'An owner rule requires review.';
+ const reason = data.operation === 'proxy.request' ? 'Every outbound request needs approval.' : 'An owner rule requires review.';
  const state = status === 'pending' && !active ? 'expired' : status;
  return <article className="panel review-card"><div className="review-heading"><div><p className="eyebrow">COMPLETE REVIEW</p><h3>{visibleText(data.agent.name)} · {visibleText(data.operation)}</h3></div><Badge>{state}</Badge></div>
   <p>Task: {visibleText(data.token.label)} · created {new Date(data.created_at).toLocaleString()} · expires {new Date(data.expires_at).toLocaleString()}</p><p>{reason}</p>
