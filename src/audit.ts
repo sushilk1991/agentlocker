@@ -8,7 +8,7 @@ export interface AuditExtra {
 
 // Only summaries belong here. Full requests and responses use encrypted action records.
 const metadataFields = new Set([
- 'denied_by', 'agent_id', 'level', 'revision', 'source_revision', 'length', 'hash', 'secret_id', 'secret_name',
+ 'denied_by', 'agent_id', 'level', 'revision', 'source_revision', 'previous_revision', 'length', 'hash', 'secret_id', 'secret_name',
  'secret_version', 'method', 'hostname', 'digest', 'upstream_status',
  'original_request_id', 'decision_request_id', 'version', 'expires_at',
 ]);

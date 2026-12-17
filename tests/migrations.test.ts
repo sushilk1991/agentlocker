@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { reindexFile } from '../src/search-index';
+import { bytes, sha } from '../src/security';
 import { checkSchema, ready } from '../src/auth';
 import { createAgent, issueToken, revokeToken, setAgentStatus } from '../src/agents';
 import { applyMigration, database } from './helpers';
@@ -42,7 +44,7 @@ describe('core D1 migrations', () => {
  it('fails closed for unsupported schema, incomplete setup, and maintenance', async () => {
   await f.db.prepare('UPDATE schema_version SET version=999').run();
   await expect(ready(f.context())).rejects.toMatchObject({code: 'schema_unavailable', status: 503});
-  await f.db.prepare('UPDATE schema_version SET version=5').run();
+  await f.db.prepare('UPDATE schema_version SET version=6').run();
   await f.db.prepare('UPDATE settings SET setup_complete=0 WHERE id=1').run();
   await expect(ready(f.context())).rejects.toHaveProperty('code', 'setup_required');
   await f.db.prepare('UPDATE settings SET setup_complete=1,maintenance=1 WHERE id=1').run();
@@ -72,6 +74,7 @@ describe('upgrade from the existing initial migration', () => {
   await applyMigration(f.db, '0002_core_guards.sql');
   await applyMigration(f.db, '0003_file_storage.sql'); await applyMigration(f.db, '0004_approvals.sql');
   await applyMigration(f.db, '0005_access_rules.sql');
+  await applyMigration(f.db, '0006_search.sql');
   await expect(checkSchema(f.context())).resolves.toBeUndefined();
   expect(await f.db.prepare('SELECT token_hash,revoked_at FROM agent_tokens').first()).toEqual({token_hash: 'b'.repeat(64), revoked_at: 500});
   expect(await f.db.prepare('SELECT resource FROM access_rules').first('resource')).toBe('/old/');
@@ -92,9 +95,36 @@ describe('file storage schema upgrade', () => {
   await expect(checkSchema(f.context())).rejects.toHaveProperty('code', 'schema_unavailable');
   await applyMigration(f.db, '0003_file_storage.sql'); await applyMigration(f.db, '0004_approvals.sql');
   await applyMigration(f.db, '0005_access_rules.sql');
+  await applyMigration(f.db, '0006_search.sql');
   await expect(checkSchema(f.context())).resolves.toBeUndefined();
   const {results} = await f.db.prepare('SELECT hash,length,published_at FROM file_revisions ORDER BY id').all();
   expect(results).toEqual([{hash: 'original-hash', length: 7, published_at: 0}, {hash: 'original-hash', length: 7, published_at: 0}]);
   expect(await f.db.prepare("SELECT current_revision_id FROM files WHERE id='old-file'").first('current_revision_id')).toBe('current');
+ });
+});
+
+describe('search upgrade from schema 5',()=>{
+ it('makes live paths searchable immediately, then verifies and indexes each R2 object once',async()=>{
+  const f=await database(false);
+  try {
+   for(const name of ['0001_initial','0002_core_guards','0003_file_storage','0004_approvals','0005_access_rules'])await applyMigration(f.db,name+'.sql');
+   const data=bytes('quasar spectrum');
+   for(const id of ['live','deleted','staged']) {
+    await f.db.prepare('INSERT INTO files(id,path,current_revision_id,deleted_at,created_at,modified_at) VALUES(?,?,?,?,0,0)')
+     .bind(id,'/'+id+'.md',id==='staged'?null:id,id==='deleted'?1:null).run();
+    await f.db.prepare(`INSERT INTO file_revisions(id,file_id,object_key,hash,length,media_type,author_kind,uploaded,created_at,published_at)
+     VALUES(?,?,?,?,?,'text/markdown','owner',1,0,?)`).bind(id,id,id,await sha(data),data.length,id==='staged'?null:0).run();
+   }
+   await applyMigration(f.db,'0006_search.sql');
+   const hits=async(term:string)=>(await f.db.prepare('SELECT path FROM file_fts WHERE file_fts MATCH ?').bind(term).all()).results;
+   expect(await hits('md')).toEqual([{path:'/live.md'}]);
+   expect(await hits('quasar')).toEqual([]);
+   await f.env.FILES.put('live',bytes('corrupt'));
+   await expect(reindexFile(f.context())).rejects.toMatchObject({code:'content_integrity_error'});
+   await f.env.FILES.put('live',data);
+   expect(await reindexFile(f.context())).toEqual({path:'/live.md',revision:'live',done:false});
+   expect(await reindexFile(f.context())).toEqual({done:true});
+   expect(await hits('quasar')).toEqual([{path:'/live.md'}]);
+  } finally {await f.runtime.dispose();}
  });
 });

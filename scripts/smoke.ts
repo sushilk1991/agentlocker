@@ -264,7 +264,7 @@ const local = process.argv.includes('--local');
 try {
   if (local) await localSmoke();
   else await smoke(process.env.AGENTLOCKER_URL, process.env.AGENTLOCKER_OWNER_TOKEN);
-  console.log(`Smoke passed (${passed} checks). run=${run} app=0.1.0 schema=5`);
+  console.log(`Smoke passed (${passed} checks). run=${run} app=0.1.0 schema=6`);
 } catch {
   if (!failed && local) console.error('FAIL local smoke fixture. Run npm run web:build first.');
   if (!failed && !local) console.error('FAIL smoke configuration or connection. Set AGENTLOCKER_URL to the exact origin and AGENTLOCKER_OWNER_TOKEN through the environment.');
