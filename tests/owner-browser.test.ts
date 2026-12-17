@@ -176,6 +176,26 @@ describe.each(browserMatrix)('React owner approvals at $width px in $theme with 
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await signOutReact();await ui(page.locator('#review-list')).toHaveCount(0);
  });
+ it('compares the exact prior revision before raw data and blocks a corrupted original',async()=>{
+  const agent=await setupAgent(f),path='/mine/changes.txt',encode=(s:string)=>new TextEncoder().encode(s);
+  const first=await submitWrite(agent.c,path,encode('Title\nold text\nEnd'),'text/plain',null,key());
+  await submitWrite(agent.c,path,encode('Title\nnew text\nEnd'),'text/plain',first.result_revision!,key());
+  await loginReact();
+  const select=page.locator('#approval-list label').filter({hasText:path}).getByRole('checkbox');
+  await select.check();
+  const changes=page.getByRole('region',{name:'Changes'});
+  await ui(changes).toContainText('− old text');await ui(changes).toContainText('+ new text');
+  await ui(changes).not.toContainText('Title');
+  const raw=page.getByText('View raw',{exact:true});
+  await raw.click();await ui(page.locator('#review-list details[open]').first()).toContainText('new text');
+  await signOutReact();
+  await page.route('**/files/revisions/*/content',route=>route.fulfill({status:200,body:'corrupted'}));
+  await loginReact();await select.check();
+  await ui(page.locator('#review-list')).toContainText('Original file bytes do not match');
+  await page.unroute('**/files/revisions/*/content');
+  await ui(page.getByRole('button',{name:'Approve this request',exact:true})).toBeDisabled();
+  await signOutReact();
+ });
  it('loads and verifies a complete 10 MiB replacement without hiding its tail',async()=>{
   const agent=await setupAgent(f),path='/mine/large.txt',tail='DANGEROUS_REPLACEMENT_SUFFIX';
   const initial=await submitWrite(agent.c,path,new TextEncoder().encode('original'),'text/plain',null,key());

@@ -11,7 +11,7 @@ export async function hash(bytes: Uint8Array) {
 export function base64(bytes: Uint8Array) {
  let text = ''; for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(text);
 }
-export interface LoadedReview { data: Review; content?: Uint8Array; verified: boolean; error?: string }
+export interface LoadedReview { data: Review; diff?: ReturnType<typeof import('./review-diff').reviewDiff>; content?: Uint8Array; verified: boolean; error?: string }
 export async function loadReview(api: OwnerApi, id: string, signal: AbortSignal): Promise<LoadedReview> {
  const data = await api.review(id, signal);
  try {
@@ -26,7 +26,19 @@ export async function loadReview(api: OwnerApi, id: string, signal: AbortSignal)
    content = await api.content(id, signal);
    if (content.length > 10 * 1024 * 1024 || content.length !== (input.revision ? input.length : input.previous_length) || await hash(content) !== (input.revision ? input.hash : input.previous_hash)) throw new Error('File bytes do not match the reviewed revision. Approval is blocked.');
   }
-  signal.throwIfAborted(); return {data, content, verified: true};
+  // Compare the exact retained revision bound by the digest, never the latest file.
+  // Large or binary replacements still have a complete, verified raw view.
+  let diff: LoadedReview['diff'];
+  if (data.operation === 'file.write' && input.path && input.expected_revision && content &&
+      input.previous_length !== undefined && input.previous_length + content.length <= 256 * 1024) {
+   const old = await api.fileDownload(input.path, input.expected_revision, signal);
+   const previous = new Uint8Array(await old.arrayBuffer());
+   if (previous.length !== input.previous_length || await hash(previous) !== input.previous_hash)
+    throw new Error('Original file bytes do not match the reviewed revision. Approval is blocked.');
+   const {reviewDiff} = await import('./review-diff');
+   diff = reviewDiff(previous, content);
+  }
+  signal.throwIfAborted(); return {data, content, diff, verified: true};
  } catch (error) {
   signal.throwIfAborted(); return {data, verified: false, error: error instanceof Error ? error.message : 'Review failed. Approval is blocked.'};
  }

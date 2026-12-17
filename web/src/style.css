@@ -596,6 +596,8 @@ legend { font-weight: 600; margin-bottom: 8px; }
   font: 11px/1.7 ui-monospace, monospace;
   overflow-wrap: anywhere;
 }
+.review-changes .removed {background:var(--diff-del)}
+.review-changes .added {background:var(--diff-add)}
 .verified {
   color: var(--accent);
   display: flex;
