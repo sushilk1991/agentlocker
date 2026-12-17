@@ -8,8 +8,10 @@ import { bearer, database } from './helpers';
 let f: Awaited<ReturnType<typeof database>>, token: string, otherToken: string;
 const key = () => crypto.randomUUID();
 function request(path: string, method = 'GET', body?: BodyInit, headers: Record<string,string> = {}, owner = false) {
+ // Avoid chunked uploads for known bodies. Local workerd can reset that socket
+ // when it rejects headers before consuming an HTTP/1.1 chunked request.
  return f.runtime.dispatchFetch(`https://locker.example.com/api/v1/${owner ? 'owner/' : ''}${path}`, {
-  method, body: body as any, headers: {authorization: `Bearer ${owner ? f.env.OWNER_TOKEN : token}`, ...headers},
+  method, body: body as any, headers: {...(typeof body === 'string' ? {'content-length': String(Buffer.byteLength(body))} : {}), authorization: `Bearer ${owner ? f.env.OWNER_TOKEN : token}`, ...headers},
  });
 }
 async function write(path: string, body: BodyInit = 'hello', headers: Record<string,string> = {}) {

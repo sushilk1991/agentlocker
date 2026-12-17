@@ -9,7 +9,7 @@ let sends=0;
 const request=(route:string,owner=false,method='GET',input?:unknown,headers:Record<string,string>={})=>f.runtime.dispatchFetch(
  `https://locker.example.com/api/v1/${owner?'owner/':''}${route}`,{method,
   headers:{authorization:`Bearer ${owner?f.env.OWNER_TOKEN:agent.t.token}`,
-   ...(input===undefined?{}:{'content-type':'application/json','idempotency-key':key()}),...headers},
+   ...(input===undefined?{}:{'content-type':'application/json','content-length':String(Buffer.byteLength(JSON.stringify(input))),'idempotency-key':key()}),...headers},
   body:input===undefined?undefined:JSON.stringify(input),
  });
 const read=async(route:string,owner=false)=>{

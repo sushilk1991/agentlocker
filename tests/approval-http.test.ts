@@ -8,7 +8,7 @@ import { unbase64 } from '../src/security';
 let f:Awaited<ReturnType<typeof database>>,token:string,secret:any;
 const captured:{url:string;auth:string|null;body:string}[]=[];
 const request=(route:string,owner=false,method='GET',body?:any,headers:Record<string,string>={})=>f.runtime.dispatchFetch(`https://locker.example.com/api/v1/${owner?'owner/':''}${route}`,{
- method,body:body===undefined?undefined:JSON.stringify(body),headers:{authorization:`Bearer ${owner?f.env.OWNER_TOKEN:token}`,...(body===undefined?{}:{'content-type':'application/json','idempotency-key':key()}),...headers},
+ method,body:body===undefined?undefined:JSON.stringify(body),headers:{authorization:`Bearer ${owner?f.env.OWNER_TOKEN:token}`,...(body===undefined?{}:{'content-type':'application/json','content-length':String(Buffer.byteLength(JSON.stringify(body))),'idempotency-key':key()}),...headers},
 });
 const submit=async()=>{
  const response=await request('proxy/requests',false,'POST',{secret:secret.name,url:'https://api.example.com/send?keep=1',method:'POST',body_text:'send exactly this'});
