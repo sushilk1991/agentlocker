@@ -1,6 +1,6 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { accessPredicate, decide, decisionStatement, unpackAccess, verdict, type Resource } from '../src/access';
+import { accessPredicate, decide, decisionStatement, listPredicate, unpackAccess, verdict, visibleGrants, type Resource } from '../src/access';
 import { listFiles } from '../src/files';
 import { path } from '../src/security';
 import { NOW } from '../src/types';
@@ -72,6 +72,9 @@ describe('D1 access model', () => {
   const list = f.db.prepare(`WITH q(agent) AS (SELECT id FROM agents)
    SELECT q.agent, p.value AS prefix, f.path FROM q CROSS JOIN json_each(?) p CROSS JOIN files f
    WHERE substr(f.path,1,length(p.value))=p.value AND ${accessPredicate('read','q.agent','f.path')}`);
+  // The set form gates files.list actions and list review rules. Identity hides blocked allows.
+  const listable = f.db.prepare(`WITH q(agent) AS (SELECT id FROM agents)
+   SELECT q.agent, p.prefix FROM q CROSS JOIN (SELECT value AS prefix FROM json_each(?)) p WHERE ${listPredicate('q.agent','p.prefix')}`);
   const guard = f.db.prepare(`SELECT a.agent_id, a.target,
    ${permissions.map(perm => `${accessPredicate(perm, 'a.agent_id', 'a.target')} AS "${perm}"`).join(', ')}
    FROM actions a`);
@@ -85,7 +88,7 @@ describe('D1 access model', () => {
    // Batch exactly the production point queries to avoid one IPC round trip per path.
    const rows = await f.db.batch<Record<string, string | number>>([
     ...setup, ...cases.map(({t, target, list}) => decisionStatement(context(t.agentId), target, list)),
-    list.bind(JSON.stringify(w.folders)), guard,
+    listable.bind(JSON.stringify(w.folders)), list.bind(JSON.stringify(w.folders)), guard,
    ]);
    for (const [j, {t, target, list}] of cases.entries()) {
     const access = unpackAccess(rows[setup.length + j].results[0] as Record<string, number>);
@@ -102,6 +105,19 @@ describe('D1 access model', () => {
     if (file.startsWith(prefix) && referencePermission(w, id, file, 'read') === 'allow') visible.add(`${id} ${prefix} ${file}`);
    }
    expect(new Set(rows.at(-2)!.results.map(r => `${r.agent} ${r.prefix} ${r.path}`)), `list, world ${i}`).toEqual(visible);
+   const listed = new Set<string>();
+   for (const {id} of w.agents) for (const prefix of w.folders) {
+    if (referencePermission(w, id, prefix, 'read', true) === 'allow') listed.add(`${id} ${prefix}`);
+   }
+   expect(new Set(rows.at(-3)!.results.map(r => `${r.agent} ${r.prefix}`)), `list predicate, world ${i}`).toEqual(listed);
+   for (const {id} of w.agents) {
+    const shown = (await visibleGrants(context(id))).map(g => g.resource).sort();
+    const expected = w.rules.filter(r => r.effect === 'allow' && r.agentId === id && (r.expiresAt === null || r.expiresAt > w.now)
+     && !w.rules.some(d => d.effect === 'deny' && (d.agentId === null || d.agentId === id)
+      && (d.resource.endsWith('/') ? r.resource.startsWith(d.resource) : d.resource === r.resource)))
+     .map(r => r.resource).sort();
+    expect(shown, `identity, world ${i}, ${id}`).toEqual(expected);
+   }
    const actions = rows.at(-1)!.results;
    expect(actions).toHaveLength(w.files.length * w.agents.length);
    for (const a of actions) for (const perm of permissions) {
