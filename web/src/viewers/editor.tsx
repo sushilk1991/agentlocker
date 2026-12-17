@@ -1,7 +1,8 @@
-import { lazy, useRef, useState } from 'react';
+import { lazy, useState, type RefObject } from 'react';
 import { ApiError, type FileEntry } from '../lib/api';
 import { previewLimit, previewText, useFileBytes } from '../lib/file-preview';
 import { hash, visibleText } from '../lib/review';
+import { reveal } from '../lib/review-diff';
 import { useSession } from '../lib/session';
 import { Button } from '../components/ui/button';
 import { PreviewBoundary } from './preview-boundary';
@@ -9,25 +10,34 @@ import { ConfirmDialog } from '../components/ui/confirm-dialog';
 
 export const Markdown = lazy(() => import('./markdown'));
 
-export default function Editor({file, initial, modal, close, refresh}: {
- file: FileEntry; initial: string; modal: boolean; close: () => void; refresh: () => Promise<void>;
+// The signed-in shell owns this buffer so Back and route changes can't
+// silently discard a draft or move it onto a later revision.
+type DraftText = {base: string; original: string; text: string};
+export type MarkdownDraft = {
+ file: FileEntry;
+ buffer: RefObject<DraftText>;
+};
+
+export default function Editor({file, buffer, modal, close, refresh}: {
+ file: FileEntry; buffer: MarkdownDraft['buffer']; modal: boolean; close: () => void; refresh: () => Promise<void>;
 }) {
  const {api} = useSession();
- const [draft, setDraft] = useState(initial), [preview, setPreview] = useState(false);
+ const [snapshot, setSnapshot] = useState(() => buffer.current);
+ const {base, original, text: draft} = snapshot;
+ // Only the editor needs to render on each keystroke.
+ function update(next: DraftText) {buffer.current = next; setSnapshot(next);}
+ const [preview, setPreview] = useState(false);
  const [conflict, setConflict] = useState(false), [error, setError] = useState('');
  const [busy, setBusy] = useState(false), [confirm, setConfirm] = useState(false);
- // A background refetch must never silently rebase an outstanding draft.
- const [base, setBase] = useState(file.revision);
  const [comparison, setComparison] = useState<Pick<FileEntry, 'revision' | 'hash' | 'length'>>();
  const latest = useFileBytes(file.path, conflict ? comparison : undefined);
- const original = useRef(initial);
  const normalize = (s: string) => s.replace(/\r\n?/g, '\n');
- const dirty = normalize(draft) !== normalize(original.current);
+ const dirty = normalize(draft) !== normalize(original);
  async function save() {
   if (busy || conflict) return;
   setBusy(true); setError('');
   try {
-   const source = /\r\n/.test(original.current) && !/(?<!\r)\n/.test(original.current) ? normalize(draft).replaceAll('\n', '\r\n') : draft;
+   const source = /\r\n/.test(original) && !/(?<!\r)\n/.test(original) ? normalize(draft).replaceAll('\n', '\r\n') : draft;
    const data = new TextEncoder().encode(source);
    if (data.length > previewLimit) throw new Error('The editor supports up to 1 MiB. Upload a file to save larger changes.');
    // Don't send a potentially large stale draft. If a write races this read,
@@ -35,7 +45,11 @@ export default function Editor({file, initial, modal, close, refresh}: {
    const [metadata, digest] = await Promise.all([api.fileMetadata(file.path), hash(data)]);
    if (metadata.revision !== base) {setConflict(true); setPreview(false); return;}
    await api.upload(file.path, data, 'text/markdown', base, digest);
-   if (api.active) {await refresh(); close();}
+   if (api.active) {
+    await refresh();
+    // A remounted editor may already have a newer draft.
+    if (buffer.current === snapshot) close();
+   }
   } catch (err) {
    if (err instanceof ApiError && (err.status === 409 || err.code === 'not_found')) {
     setConflict(true); setPreview(false);
@@ -66,13 +80,16 @@ export default function Editor({file, initial, modal, close, refresh}: {
    }}>Reload</button>.</p>
    {current !== undefined ? <>
     <p>Review the latest text before saving your draft over it.</p>
-    <pre>{visibleText(current)}</pre>
-    <Button variant="outline" onClick={() => {setBase(comparison!.revision); original.current = current; setComparison(undefined); setConflict(false);}}>Keep my draft and use this version as the base</Button>
+    <pre>{reveal(current)}</pre>
+    <Button variant="outline" onClick={() => {
+     update({text: draft, base: comparison!.revision, original: current});
+     setComparison(undefined); setConflict(false);
+    }}>Keep my draft and use this version as the base</Button>
    </> : <p>{file.deleted_at ? 'This file was deleted.' : latest.error ? visibleText(latest.error.message) :
     comparison && latest.data ? 'The latest version cannot be edited here.' : 'Your draft is preserved.'}</p>}
   </div>}
   {preview ? <PreviewBoundary><Markdown text={draft} /></PreviewBoundary> : <textarea autoFocus aria-label="Markdown source" value={draft} readOnly={busy}
-   onChange={e => setDraft(e.target.value)} spellCheck={false} />}
+   onChange={e => update({...snapshot, text: e.target.value})} spellCheck={false} />}
   {confirm && <ConfirmDialog description="Discard your unsaved Markdown changes?" onConfirm={close} onCancel={() => setConfirm(false)} />}
  </section>;
 }

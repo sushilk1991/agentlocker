@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { submitWrite } from '../src/file-actions';
-import { readFile, restore, revisions } from '../src/files';
+import { readFile, restore, retainedContent, revisions } from '../src/files';
+import { unified } from '../web/src/lib/history-diff';
 import { bytes } from '../src/security';
 import { database } from './helpers';
 import { key, setupAgent } from './approval-helpers';
@@ -22,6 +23,11 @@ it('numbers three agent edits in publication order and appends an audited, condi
   revision: ids[i], version: i+1, agent_name: a.name, created_at: expect.any(Number),
   delta: drafts[i].length - (drafts[i-1]?.length ?? 0), current: Number(i === 2), restored: 0,
  })));
+ const previous = await retainedContent(owner, ids[1]), latest = await retainedContent(owner, ids[2]);
+ const diff = unified(previous.data, latest.data)!;
+ expect(diff.map(row => row.kind)).toEqual(['same', 'removed', 'added']);
+ expect(diff[1].pieces.map(piece => piece.text).join('')).toBe('First pass.');
+ expect(diff[2].pieces[0]).toMatchObject({marked: true, text: 'Ready'});
  await expect(restore(owner, ids[0], ids[1], key())).rejects.toMatchObject({code: 'revision_conflict'});
  const result = await restore(owner, ids[0], ids[2], key());
  expect(ids).not.toContain(result.revision);

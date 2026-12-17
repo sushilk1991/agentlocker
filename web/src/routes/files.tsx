@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, FileText, Folder, Lock, Share2, Upload, Users } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
+import type { DraftContext } from '../components/shell';
 import { Share } from '../components/share';
 import { Reader } from '../viewers/reader';
 import type { FileEntry, FileRevision } from '../lib/api';
@@ -18,7 +19,7 @@ export default function Files() {
  const [params, setParams] = useSearchParams();
  const prefix = params.get('prefix') ?? '/', selected = params.get('file');
  const [sharing, setSharing] = useState<string>(), [sort, setSort] = useState('name');
- const [edit, setEdit] = useState<{file: FileEntry; text: string}>();
+ const {edit, setEdit} = useOutletContext<DraftContext>();
  const [target, setTarget] = useState<FileEntry>();
  const [confirm, setConfirm] = useState<{description: string; run: () => Promise<void>}>();
  const uploadPanel = useRef<HTMLDetailsElement>(null), uploadForm = useRef<HTMLFormElement>(null), input = useRef<HTMLInputElement>(null);
@@ -81,7 +82,7 @@ export default function Files() {
  const crumbs = prefix.split('/').slice(0, -1);
  function navigate(next: {prefix: string; file?: string}) {
   if (next.file === selected && next.prefix === prefix) return;
-  if (!edit) {setParams(next); return;}
+  if (!edit || edit.file.path !== selected || next.file === edit.file.path) {setParams(next); return;}
   setConfirm({description: 'Discard your Markdown draft and leave the editor?', run: async () => {
    setEdit(undefined); setParams(next);
   }});
@@ -139,8 +140,13 @@ export default function Files() {
     </div>
    </section>
    {current ? <Reader key={current.path} file={current} task={task}
-    draft={edit?.file.path === current.path ? edit.text : undefined}
-    edit={text => setEdit(text === undefined ? undefined : {file: current, text})} modal={!!sharing || !!confirm}
+    draft={edit?.file.path === current.path ? edit.buffer : undefined}
+    edit={text => {
+     if (text === undefined) {setEdit(active => active === edit ? undefined : active); return;}
+     const start = () => setEdit({file: current, buffer: {current: {base: current.revision, original: text, text}}});
+     if (!edit) start();
+     else setConfirm({description: 'Discard your previous Markdown draft?', run: async () => start()});
+    }} modal={!!sharing || !!confirm}
     back={() => openFolder(prefix)} share={() => setSharing(current.path)}
     download={revision => download(current, revision ?? current.revision)} remove={() => remove(current)}
     refresh={changed} restore={source => restore(current, source)}

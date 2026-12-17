@@ -9,7 +9,7 @@ import { extension, format, previewLimit, previewText, useFileBytes } from '../l
 import { author, stamp, type useOwnerTask } from '../lib/management';
 import { visibleText } from '../lib/review';
 import { useSession } from '../lib/session';
-import Editor, { Markdown } from './editor';
+import Editor, { Markdown, type MarkdownDraft } from './editor';
 import { PreviewBoundary } from './preview-boundary';
 import './reader.css';
 
@@ -35,7 +35,7 @@ function Preview({file, bytes, text}: {file: FileEntry; bytes: Uint8Array; text?
 }
 
 interface Props {
- draft?: string; edit: (text?: string) => void;
+ draft?: MarkdownDraft['buffer']; edit: (text?: string) => void;
  file: FileEntry; modal: boolean; task: ReturnType<typeof useOwnerTask>; back: () => void; share: () => void;
  download: (revision?: string) => void; remove: () => void; replace: () => void; refresh: () => Promise<void>;
  restore: (source: FileRevision) => void;
@@ -118,7 +118,7 @@ export function Reader({draft, edit, file, modal, task, back, share, download, r
      {!file.deleted_at && kind === 'markdown' && <button disabled={text === undefined || file.length! > previewLimit} onClick={() => edit(text)}><Pencil size={16} />Edit</button>}</>}
    </div>}
    <Suspense fallback={<Skeleton />}>
-    {editing ? <Editor file={file} initial={draft} modal={modal} close={() => {edit(); setMode('read');}} refresh={refresh} /> :
+    {editing ? <Editor file={file} buffer={draft} modal={modal} close={() => {edit(); setMode('read');}} refresh={refresh} /> :
      history ? <>
       {list.isPending && <Skeleton />}
       {!list.isPending && (task.error || (revisions.length > 0 && !file.deleted_at && revisions[0].revision !== file.revision)) &&

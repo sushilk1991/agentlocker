@@ -189,13 +189,44 @@ it('saves the exact Markdown draft as a human revision while typing shortcut key
  expect((await readFile(f.context(), '/edit.md')).data).toEqual(bytes('# Edited\r\n\r\nsvl SVL'));
 });
 
+it('retains a draft and its original revision across browser history and workspace navigation', async () => {
+ await open(paths.markdown);
+ await button('Edit').click();
+ const source = page.getByLabel('Markdown source');
+ await source.fill('# In progress');
+ await page.goBack();
+ await ui(page.locator('#reader')).toHaveCount(0);
+ await page.goForward();
+ await ui(source).toHaveValue('# In progress');
+ await page.getByRole('link', {name: 'Activity', exact: true}).click();
+ await ui(page.getByRole('heading', {name: 'Activity', exact: true})).toBeVisible();
+ await page.goBack();
+ await ui(source).toHaveValue('# In progress');
+ await button('Cancel').click();
+ await page.getByRole('alertdialog').getByRole('button', {name: 'Confirm decision'}).click();
+ await button('Edit').click();
+ await ui(source).toHaveValue(/^# Reading the tide pools/);
+ await source.fill('# Private draft');
+ await button('Sign out').click();
+ await page.getByLabel('Owner token', {exact: true}).fill(f.env.OWNER_TOKEN);
+ await button('Sign in').click();
+ await open(paths.markdown);
+ await ui(source).toHaveCount(0);
+ await button('Edit').click();
+ await ui(source).toHaveValue(/^# Reading the tide pools/);
+});
+
 it('keeps unsaved text through an actual conflict and explicit reload', async () => {
  const path = '/conflict.md';
  const original = (await revisions(f.context(), path)).revisions[0];
  await open(path); await button('Edit').click();
  const source = page.getByLabel('Markdown source');
  await source.fill('# Unsaved notes');
- await fixture.write(path, '# Changed by an agent', 'text/markdown', 0, original.revision);
+ await page.getByRole('link', {name: 'Activity', exact: true}).click();
+ await ui(page.getByRole('heading', {name: 'Activity', exact: true})).toBeVisible();
+ await fixture.write(path, '# Changed by an agent\u{e0041}\ufe0f', 'text/markdown', 0, original.revision);
+ await page.goBack();
+ await ui(source).toHaveValue('# Unsaved notes');
  const uploads: string[] = [];
  page.on('request', r => {if (r.method() === 'PUT' && r.url().includes('/files/content')) uploads.push(r.method());});
  const response = page.waitForResponse(r => r.url().includes('/owner/files/metadata?'));
@@ -204,7 +235,7 @@ it('keeps unsaved text through an actual conflict and explicit reload', async ()
  await ui(page.getByRole('alert')).toContainText('Changed elsewhere. Reload.');
  await ui(source).toHaveValue('# Unsaved notes');
  await button('Reload').click();
- await ui(page.locator('.editor pre')).toHaveText('# Changed by an agent');
+ await ui(page.locator('.editor pre')).toHaveText('# Changed by an agent\\u{e0041}\\ufe0f');
  await ui(source).toHaveValue('# Unsaved notes');
  await ui(button('Save')).toBeDisabled();
  expect(uploads).toEqual([]);

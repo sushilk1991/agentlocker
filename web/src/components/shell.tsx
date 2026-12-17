@@ -1,6 +1,7 @@
-import { Suspense, useState } from 'react';
+import { Suspense, useState, useEffect, type Dispatch, type SetStateAction } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Users, Folder, Activity, Settings, Menu, LogOut, RefreshCw } from 'lucide-react';
+import type { MarkdownDraft } from '../viewers/editor';
 import { Brand } from '../app';
 import { useSession } from '../lib/session';
 import { useOverview } from '../lib/polling';
@@ -19,7 +20,19 @@ const secondary = {
  secrets: {parent: 'settings', title: 'Keys'}, policy: {parent: 'settings', title: 'Policy'},
 };
 
+export type DraftContext = {edit?: MarkdownDraft; setEdit: Dispatch<SetStateAction<MarkdownDraft | undefined>>};
+
 export default function Shell() {
+ const [edit, setEdit] = useState<MarkdownDraft>();
+ useEffect(() => {
+  if (!edit) return;
+  const {buffer} = edit;
+  function warn(event: BeforeUnloadEvent) {
+   if (buffer.current.text !== buffer.current.original) event.preventDefault();
+  }
+  window.addEventListener('beforeunload', warn);
+  return () => window.removeEventListener('beforeunload', warn);
+ }, [edit]);
  const {signOut, keysEnabled} = useSession(), overview = useOverview(), location = useLocation();
  const [open, setOpen] = useState(false);
  const route = location.pathname.slice(1), subpage = secondary[route as keyof typeof secondary];
@@ -44,7 +57,7 @@ export default function Shell() {
     </div>
     {(route === 'activity' || route === 'audit') && (keysEnabled || pending > 0) && <Button asChild variant="outline"><Link to="/approvals">Needs you · {pending}</Link></Button>}
     {route === 'approvals' && <Link className="text-link" to="/audit">Audit log</Link>}
-    <Suspense fallback={<Skeleton />}><Outlet context={{overview: overview.data, visible: overview.visible}} /></Suspense>
+    <Suspense fallback={<Skeleton />}><Outlet context={{edit, setEdit, overview: overview.data, visible: overview.visible}} /></Suspense>
    </main>
   </div>
  </div></Sheet>;
