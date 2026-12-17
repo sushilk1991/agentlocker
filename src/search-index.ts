@@ -6,8 +6,9 @@ import { pdfText } from './pdf';
 import { path } from './security';
 import { assert, Context, one, statement } from './types';
 
-// Limit individual D1 values while covering the full 10 MiB file limit in
-// at most 40 passages. Overlap protects words at a passage boundary.
+// FTS5 snippet selection gets expensive on long runs of the same word.
+// Bound each passage, with overlap for words crossing a boundary.
+export const slots=1024;
 export async function passages(data: Uint8Array, name: string, media: string) {
  const pdf = media.split(';')[0].toLowerCase()==='application/pdf' || /\.pdf$/i.test(name);
  const text = /^text\/|^application\/(?:[\w.+-]+\+)?(?:json|xml|javascript|yaml)(?:;|$)/i.test(media)
@@ -21,7 +22,7 @@ export async function passages(data: Uint8Array, name: string, media: string) {
   if (/[\x00-\x08\x0e-\x1f]/.test(value)) return [];
  }
  const chunks:string[]=[];
- const size=256*1024;
+ const size=16*1024;
  for(let i=0;i<value.length;i+=size) {
   const start=Math.max(0,i-256), end=i+size;
   chunks.push(value.slice(start,end).replace(/[\x01\x02]/g,' '));
@@ -33,16 +34,21 @@ export async function passages(data: Uint8Array, name: string, media: string) {
 // update. Never index a reservation, unapproved write or failed upload.
 export function indexStatements(c:Context, name:string, revision?:string, chunks:string[]=[]) {
  const doc = 'SELECT d.id FROM search_documents d JOIN files f ON f.id=d.file_id WHERE f.path=?';
- const remove = statement(c,`DELETE FROM file_fts WHERE rowid BETWEEN (${doc})*64 AND (${doc})*64+63`,name,name);
+ const remove = statement(c,`DELETE FROM file_fts WHERE rowid BETWEEN (${doc})*${slots} AND (${doc})*${slots}+${slots-1}`,name,name);
  if(!revision) return [remove,statement(c,`DELETE FROM search_documents WHERE id=(${doc})`,name)];
- assert(chunks.length<64,'too_large',413);
- return [remove,
+ assert(chunks.length<slots,'too_large',413);
+ const statements=[remove,
   statement(c,`INSERT INTO search_documents(file_id,revision,indexed)
    SELECT id,current_revision_id,1 FROM files WHERE path=? AND current_revision_id=? AND deleted_at IS NULL
    ON CONFLICT(file_id) DO UPDATE SET revision=excluded.revision,indexed=1`,name,revision),
-  ...changedOne(c),
-  ...['',...chunks].map((chunk,i)=>statement(c,
-   `INSERT INTO file_fts(rowid,path,body) VALUES ((${doc})*64+?, ?, ?)`,name,i,name,chunk))];
+  ...changedOne(c)];
+ // Group passages into bounded D1 bindings rather than one query per passage.
+ const parts=['',...chunks];
+ for(let i=0;i<parts.length;i+=16) {
+  statements.push(statement(c,`INSERT INTO file_fts(rowid,path,body)
+   SELECT (${doc})*${slots}+?+key,?,value FROM json_each(?)`,name,i,name,JSON.stringify(parts.slice(i,i+16))));
+ }
+ return statements;
 }
 
 // One file per call keeps R2 work bounded. An explicit path also allows a
