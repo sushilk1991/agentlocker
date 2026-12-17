@@ -60,6 +60,16 @@ editor and enter it in the sign-in form. Confirm setup, create a disabled agent,
 add a narrow folder grant, issue a task token, and enable it. Use this exact
 origin; `127.0.0.1` is a different origin. Stop Wrangler with Ctrl-C when done.
 
+For an isolated smoke check, run `npm run web:build` followed by
+`npm run test:smoke -- --local`. This starts a temporary Miniflare locker on
+loopback, enables Keys and root review rules in the fixture, then disposes it.
+It ignores configured locker credentials.
+
+For the environment-based check, first complete setup on a disposable locker.
+Turn on **Settings → Keys (advanced)** and enable **Ask before delete or
+overwrite** on `/`. The script checks both features and leaves those settings
+alone. Keep file creation, reads and listings free of extra review rules.
+
 For a disposable local smoke check, leave Wrangler running. In a second Bash
 terminal, read the token from your editor and enter it at the hidden prompt:
 
@@ -70,7 +80,7 @@ AGENTLOCKER_URL=http://localhost:8787 npm run test:smoke
 unset AGENTLOCKER_OWNER_TOKEN
 ```
 
-Smoke confirms first-run setup if needed. It creates two disposable agents with
+Smoke creates two disposable agents with
 disjoint grants, checks HTTP, SDK, MCP, approvals, restore, audit, and revocation,
 then disables agents and its secret, revokes tokens, and soft-deletes its files.
 It keeps audit and retained history. Use a disposable locker: changing grants
