@@ -47,7 +47,7 @@ describe.each(browserMatrix)('React owner approvals at $width px in $theme with 
   expect(await page.evaluate(()=>document.documentElement.classList.contains('dark'))).toBe(true);
   await page.getByRole('link',{name:'Files',exact:true}).click();await ui(page.getByText('Upload',{exact:true})).toBeVisible();
   if(width===390)await page.getByRole('button',{name:'Open navigation'}).click();
-  await page.getByRole('link',{name:/^Activity/}).click();await page.getByRole('link',{name:/^Needs you/}).click();await ui(page.getByRole('heading',{name:'Review requests'})).toBeVisible();
+  await page.getByRole('link',{name:/^Activity/}).click();await page.getByLabel('Activity options').click();await page.getByRole('link',{name:'Approvals',exact:true}).click();await ui(page.getByRole('heading',{name:'Review requests'})).toBeVisible();
 
   await signOutReact();await page.reload();await ui(page.getByRole('heading',{name:'Sign in to your locker'})).toBeVisible();
   expect(await page.evaluate(()=>localStorage.getItem('locker-theme'))).toBe('dark');

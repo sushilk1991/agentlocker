@@ -14,6 +14,7 @@ const Approvals = lazy(() => import('./routes/approvals'));
 const Agents = lazy(() => import('./routes/agents'));
 const Files = lazy(() => import('./routes/files'));
 const Keys = lazy(() => import('./routes/keys'));
+const Activity = lazy(() => import('./routes/activity'));
 const Audit = lazy(() => import('./routes/audit'));
 const Settings = lazy(() => import('./routes/settings'));
 const Policy = lazy(() => import('./routes/policy'));
@@ -55,9 +56,9 @@ function Workspace() {
    {!session.data.setup_complete ? <div className="auth-layout"><Setup session={session.data} api={session.api} onDone={() => setSession({...session, data: {...session.data, setup_complete: true}})} signOut={signOut} /></div> :
     <Suspense fallback={<main className="page"><Skeleton /></main>}><Routes><Route element={<Shell />}>
      <Route index element={<Navigate to="/files" replace />} /><Route path="approvals" element={<Approvals />} />
-     <Route path="agents" element={<Agents />} />
+     <Route path="agents" element={<Agents />} /><Route path="agents/:id" element={<Agents />} />
      <Route path="files" element={<Files />} /><Route path="secrets" element={session.data.keys_enabled ? <Keys /> : <p className="page-description">Keys are off. <Link className="text-link" to="/settings#keys">Turn on in Settings</Link></p>} />
-     <Route path="activity" element={<Audit />} />
+     <Route path="activity" element={<Activity />} />
      <Route path="audit" element={<Audit />} /><Route path="settings" element={<Settings />} /><Route path="policy" element={<Policy />} />
      <Route path="*" element={<Navigate to="/files" replace />} />
     </Route></Routes></Suspense>}

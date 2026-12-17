@@ -27,7 +27,8 @@ describe.each(browserMatrix)('React owner management at $width px in $theme with
    await page.getByRole('link', {name: name === 'Keys' ? 'Keys' : 'Extra approval rules', exact: true}).click();
   } else if (name === 'Approvals') {
    await page.getByRole('link', {name: /^Activity/}).click();
-   await page.getByRole('link', {name: /^Needs you/}).click();
+   await page.getByLabel('Activity options').click();
+   await page.getByRole('link', {name: 'Approvals', exact: true}).click();
   } else await page.getByRole('link', {name, exact: true}).click();
  }
  async function confirm() {await page.getByRole('alertdialog').getByRole('button', {name: 'Confirm decision', exact: true}).click();}
@@ -299,5 +300,84 @@ describe.each(browserMatrix)('React owner management at $width px in $theme with
   await page.getByRole('button', {name: 'Apply filters', exact: true}).click(); await ui(page.locator('#audit-events tbody tr')).toHaveCount(50); const params = new URL(page.url()).searchParams; expect(params.get('from')).toBe(String(start)); expect(params.get('prefix')).toBe('/audit/');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await logout(); await ui(page.locator('#audit-events')).toHaveCount(0);
+ });
+ it('renders the activity feed with shareable filters, grouped reads, exact undo and raw refusal details', async () => {
+  const {a,c,t} = await setupAgent(f,false), path = '/mine/projects/plan.md';
+  const write = (path: string, text: string, revision: string | null = null) => submitWrite(c,path,new TextEncoder().encode(text),'text/markdown',revision,key());
+  const initial = await write(path, 'First draft');
+  await write(path,'Second draft',initial.result_revision!);
+  await write('/mine/projects/agenda.md','Agenda');
+  const get = async (route: string) => {
+   const response = await f.runtime.dispatchFetch(origin + '/api/v1/' + route, {headers:{authorization:'Bearer ' + t.token}});
+   const body = await response.text(); return {status:response.status,body};
+  };
+  expect((await get('files/content?path=' + path)).status).toBe(200);
+  expect((await get('files/content?path=/mine/projects/agenda.md')).status).toBe(200);
+  expect((await get('files/content?path=/private/notes.txt')).status).toBe(403);
+  expect((await get('files/search?q=draft&prefix=/mine/projects/')).status).toBe(200);
+  await login('/activity');
+  const rows = page.locator('.activity-row'), action = page.getByLabel('Action',{exact:true});
+  await page.getByLabel('Agent',{exact:true}).selectOption(a.id);
+  await ui(rows).toHaveCount(6);
+  await ui(rows.filter({hasText:'read 2 files in /mine/projects/'})).toHaveCount(1);
+  await ui(rows.filter({hasText:'created plan.md in /mine/projects/'})).toHaveCount(1);
+  await ui(rows.filter({hasText:'edited plan.md'})).toHaveCount(1);
+  await action.selectOption('denied'); await ui(rows).toHaveCount(1);
+  await ui(rows).toContainText('Not shared'); await ui(rows).toHaveClass(/is-denied/);
+  await rows.first().focus(); await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await ui(dialog.getByText('Event details')).toBeVisible(); await ui(dialog.locator('pre')).toBeHidden();
+  await dialog.getByText('Event details').click(); await ui(dialog.locator('pre')).toContainText('access_denied');
+  await page.keyboard.press('Escape'); await ui(rows).toBeFocused();
+  await action.selectOption('search');
+  const folder = page.getByLabel('Folder prefix'); await folder.fill('/mine/projects/'); await folder.press('Enter');
+  await ui(rows).toHaveCount(1); await ui(rows).toContainText('searched /mine/projects/');
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({agent:a.id,action:'search',prefix:'/mine/projects/'});
+  await action.selectOption('write'); await ui(rows).toHaveCount(3);
+  await rows.first().focus(); await page.keyboard.press('ArrowDown'); await ui(rows.nth(1)).toBeFocused();
+  await page.keyboard.press('Enter'); await ui(dialog.locator('.removed')).toContainText('First draft');
+  await ui(dialog.locator('.added')).toContainText('Second draft');
+  await dialog.getByRole('button',{name:'Undo'}).click(); await confirm(); await ui(dialog).toHaveCount(0);
+  expect((await get('files/content?path=' + path)).body).toBe('First draft');
+  await expectNoPageOverflow(page); await logout();
+ });
+ it('opens the per-agent page with historical authorship and disables the next request before Undo', async () => {
+  const {a,c,t} = await setupAgent(f,false), path = '/mine/brief.txt';
+  const initial = await submitWrite(c,path,new TextEncoder().encode('First draft'),'text/plain',null,key());
+  await submitWrite(f.context(),path,new TextEncoder().encode('New owner draft'),'text/plain',initial.result_revision!,key());
+  const version = (await f.db.prepare('SELECT config_version FROM settings').first<any>()).config_version;
+  await share(f.context(),{resource:'/mine/private/',expectedVersion:version,changes:[{agentId:a.id,level:'blocked'}]},key());
+  const get = async () => {
+   const response = await f.runtime.dispatchFetch(origin + '/api/v1/files/content?path=' + path, {headers:{authorization:'Bearer ' + t.token}});
+   await response.arrayBuffer(); return response.status;
+  };
+  await f.db.batch(Array.from({length:21}, () => f.db.prepare("INSERT INTO audit_events(request_id,actor_kind,agent_id,actor_name,operation,target,decision,result,reason_code) VALUES(?,'agent',?,?,'files.list','/mine/','allow','listed','listed')").bind(key(),a.id,a.name)));
+  expect(await get()).toBe(200);
+  await login('/agents/' + a.id);
+  const profile = page.locator('.agent-profile');
+  await ui(profile.getByRole('heading',{name:a.name,exact:true})).toBeVisible();
+  await ui(profile).toContainText('Last seen just now'); await ui(profile).toContainText('Can edit');
+  await ui(profile).toContainText('Blocked');
+  await ui(profile.getByRole('link',{name:/brief.txt/})).toContainText('Created');
+  await ui(profile.locator('.activity-row')).toHaveCount(20);
+  await ui(page.locator('[data-primary]:visible')).toHaveCount(1);
+  await expectNoPageOverflow(page);
+  await profile.getByRole('button',{name:'Disable agent'}).click();
+  await ui(profile.locator('.agent-state')).toHaveText('disabled');
+  expect(await get()).toBe(403);
+  const denied = await f.db.prepare("SELECT reason_code,token_id FROM audit_events WHERE agent_id=? AND decision='deny'").bind(a.id).all();
+  expect(denied.results).toEqual([{reason_code:'agent_disabled',token_id:t.id}]);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await ui(profile.locator('.agent-state')).toHaveText('enabled'); expect(await get()).toBe(200);
+  await profile.getByRole('link',{name:'See all'}).click();
+  await ui(page).toHaveURL(origin + '/activity?agent=' + a.id); await ui(page.locator('.activity-row.is-denied')).toContainText('Agent off');
+  await page.goBack(); await ui(profile).toBeVisible();
+  await profile.getByRole('button',{name:'Disable agent'}).click();
+  await ui(profile.locator('.agent-state')).toHaveText('disabled');
+  expect((await owner('agents/' + a.id,'PATCH',{status:'disabled'})).status).toBe(200);
+  const response = page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().endsWith('/agents/' + a.id));
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  expect((await response).status()).toBe(409); expect(await get()).toBe(403);
+  await logout();
  });
 });
