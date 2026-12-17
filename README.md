@@ -14,8 +14,10 @@ There is no shared service or inbox. The code and docs use the [MIT license](LIC
 This is a work in progress. The file API, approvals, encrypted secrets proxy,
 owner web app, remote MCP server, SDK, and CLI have local tests. The app includes
 file history and restore, secret management, policy, settings, and approval review.
-The workspace opens in Files. Use Share to manage access and Activity to
-review requests and inspect the audit trail.
+The workspace opens in [Files](docs/owner-web-app.md#files). Read and edit
+Markdown, search a PDF, inspect a table or compare two versions. See the
+[reader screenshots](docs/screenshots/phase1-viewers/). Use Share to manage
+access and Activity to review requests and inspect the audit trail.
 Use the sidebar on desktop or the navigation button on a phone. The app follows
 your system theme. You can choose light or dark in the navigation. A warning
 appears when activity is stale.

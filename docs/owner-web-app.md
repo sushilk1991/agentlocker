@@ -31,15 +31,31 @@ Create an agent. It starts disabled with no grants. Add folder grants and an exp
 
 A task token is shown once. Copy it into the agent's private credential settings. Issue a replacement before revoking an old token when you need rotation. Revoking an agent revokes all its tokens. It invalidates work that has not started. A request already dispatched to a service cannot be recalled.
 
-Files shows current files and tombstones under a folder prefix. Start with `/` or enter a folder such as `/work/`. Use More files for the next page. Select a file to read plain text safely. **View raw** reveals its revision, hash, byte count, media type, and complete byte review.
+## Files
+
+Start at `/` or enter a folder such as `/work/`. **More files** loads the next page. Select a file to open it. **View raw** shows the revision, hash, byte count, media type, and complete byte review. Text previews stop at 1 MiB. Download the file for the rest.
+
+- Markdown supports an outline, task lists, tables, highlighted code, math and diagrams. Raw HTML stays inert. **Load image** contacts the displayed HTTPS host only when you choose it.
+- **Edit** opens Markdown up to 1 MiB. Switch between **Write** and **Preview**, then **Save** to create an owner revision. If the file changed, **Reload** shows the latest text alongside your draft. Review that text before choosing it as your new base and saving again. Drafts live in memory. Copy unsaved work before leaving the page or signing out.
+- In a PDF, select text, search for a phrase or jump to a page from the thumbnails. For images, choose a zoom level and backdrop.
+- Select a CSV or TSV column to cycle through ascending, descending and original order. Expand JSON objects and arrays to copy individual paths or values.
+- HTML opens in a sandbox with scripts, links and external resources disabled. Downloads preserve the original bytes.
 
 Use **Share** beside a file or folder, or on the current folder. Choose **Can read**, **Can edit** (includes delete), **Blocked** or **No access**. Removing a direct rule leaves inherited allows in place. Block the resource to override them. **Lock file** stops all agents and keeps their rules for later. Owners retain access. A stale version requires a reload.
 
 Each write creates a revision. New lockers let agents change files within their grants. On any folder, **Ask before delete or overwrite** requires owner review for both operations below that folder. An inherited rule stays in force until changed at its source. Upgraded lockers keep both rules at the root.
 
-Upload a new file at an exact path, up to 10 MiB. Creation rejects any existing path, including a tombstone. To replace content, select the file and choose Replace file. The form keeps that exact revision as its precondition. Confirmation names the path, old revision and hash, and the new size and hash. A changed revision causes a conflict. Browse again and review the new revision before trying again.
+Upload a new file at an exact path, up to 10 MiB. Creation rejects any existing path, including a tombstone. To replace content, select the file and choose **File actions → Replace file**. The form keeps that exact revision as its precondition. Confirmation names the path, old revision and hash, and the new size and hash. A changed revision causes a conflict. Browse again and review the new revision before trying again.
 
-Downloads preserve the original bytes. Uploaded HTML is downloaded as an attachment. Delete file asks for confirmation of the exact revision and hash. It leaves a tombstone. Revisions and restore shows retained content, authors, and actual restore deadlines. Download a revision to inspect it. Restore revision confirms both the source and the current path revision, including a tombstone. Restore creates a new owner revision. It keeps the audit history. Expired content cannot be restored. File history is not a backup.
+**File actions → Delete file** asks for confirmation of the exact revision and hash. It leaves a tombstone.
+
+### Compare and restore
+
+Select the version count to open the timeline. Each row shows who published the version, when, and the change in bytes. Select a row to compare it with the previous retained version. Use **Compare with** to choose a different one. Inspect line and word changes, view images side by side or jump to changed PDF pages. Download individual versions for large changes or unsupported formats.
+
+**Restore this version** immediately creates a new owner revision with the selected bytes. The server checks the current path revision, including a tombstone, and records the restore in the audit log. If the path changed, reload the file and check the timeline again. Earlier versions keep their retention deadlines. Expired content cannot be restored. Keep a separate backup.
+
+## Keys and settings
 
 Enable **Settings → Keys (advanced)** to reveal Keys and Key requests. This owner setting starts off unless the upgrade found an existing key. Turning it off invalidates waiting work and preserves saved credentials. Keys lets you create a key, replace its value or policy, and disable it. Choose either a Bearer token in Authorization or a plain key in one supported custom header. Enter exact public hosts, one per line. Subdomains need their own entries. Wildcards, URLs, paths, and ports are rejected.
 
@@ -84,6 +100,7 @@ All routes below start with `/api/v1/owner/`. Send the owner token only in the A
 | `agents/:id/access` | GET | Inspect explicit file and folder rules. |
 | `access` | GET, PUT | Read or update [Share](http-api.md#share-a-file-or-folder). |
 | `files` | GET | Browse current files and tombstones with `prefix` and `cursor`. |
+| `files/metadata?path=…` | GET | Check the current revision before editing. |
 | `files/content?path=…` | GET, PUT, DELETE | Download, conditional upload, or confirmed exact-revision delete. |
 | `files/revisions?path=…` | GET | Retained revisions and their restore deadlines. |
 | `files/revisions/:id/content` | GET | Download retained bytes. |
