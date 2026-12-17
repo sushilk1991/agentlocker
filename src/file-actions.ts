@@ -1,3 +1,4 @@
+import { invalidateStatements } from './agents';
 import { accessPredicate, authorize, authorizeList } from './access';
 import { active, requireOwner, requiresReview } from './auth';
 import { audit, auditStatement } from './audit';
@@ -83,6 +84,7 @@ async function submit(c: Context, base: FileInput, key: string, data?: Uint8Arra
  if (old) return old;
  const s = await settings(c); assert(!s.maintenance && s.setup_complete, 'maintenance', 503);
  const f = await one(c, `SELECT f.*,r.hash,r.length FROM files f LEFT JOIN file_revisions r ON r.id=f.current_revision_id WHERE f.path=?`, base.path);
+ if (c.actor.kind==='agent' && base.expected_revision!==null) assert(f?.current_revision_id && !f.deleted_at,'not_found',404);
  assert((f?.current_revision_id ?? null) === base.expected_revision, 'revision_conflict', 409);
  if (base.operation !== 'file.restore') assert(!f?.deleted_at, 'not_found', 404);
  if (base.operation === 'file.delete') assert(f?.current_revision_id, 'not_found', 404);
@@ -133,7 +135,19 @@ async function submit(c: Context, base: FileInput, key: string, data?: Uint8Arra
    throw new LockerError('storage_unavailable', 503);
   }
  }
- if (!gated) return executeFileAction(c, id);
+ if (!gated) {
+  try { return await executeFileAction(c, id); }
+  catch (error) {
+   // A grant can expire or a lock can land after the upload. A rejected
+   // publication must never become executable again when access returns.
+   if (c.actor.kind==='agent' && error instanceof LockerError &&
+       (error.status===403 || error.code==='revision_or_policy_conflict')) {
+    await c.env.DB.batch(invalidateStatements(c,'id=?',[id],error.code));
+    if (error.status!==403) await authorize(c,base.operation==='file.delete'?'delete':'write',base.path);
+   }
+   throw error;
+  }
+ }
  return summary((await one(c, 'SELECT * FROM actions WHERE id=?', id))!);
 }
 

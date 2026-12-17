@@ -236,3 +236,50 @@ describe('MCP parity and optional Keys',()=>{
   expect((await toggle(true)).status).toBe(200);expect(await discovery()).toHaveLength(mcpTools.length);
  });
 });
+
+describe('Phase 0 operation boundaries',()=>{
+ it('keeps a rejected immediate publication terminal even if access returns before retry',async()=>{
+  const p='/mine/now',id=key(),original=await write(p);
+  // Simulate the gap before an invalidation sweep, independently of Share's eager invalidation.
+  const env={...f.env,FILES:{put:f.env.FILES.put.bind(f.env.FILES),get:async(k:string)=>{
+   const obj=await f.env.FILES.get(k);
+   await f.db.prepare("INSERT INTO access_rules(id,resource,effect,version,created_at) VALUES('during',?,'deny',1,0)").bind(p).run();
+   return obj;
+  }} as R2Bucket};
+  const writeAgain=(e:Env)=>submitWrite({...user.c,env:e},p,bytes('two'),'text/plain',original.result_revision,id);
+  await expect(writeAgain(env)).rejects.toMatchObject({code:'access_denied',status:403});
+  const action=await one(user.c,'SELECT id,status FROM actions WHERE agent_id=? AND target=?',user.a.id,p);
+  expect(action?.status).toBe('invalidated');
+  await update(p,{locked:false});
+  expect(await writeAgain(f.env)).toMatchObject({id:action!.id,status:'invalidated'});
+  expect((await readFile(f.context(),p)).r.id).toBe(original.result_revision);
+ });
+ it('reveals no unreadable names through action history or metadata after a write-only grant',async()=>{
+  const p='/mine/write-only';
+  await f.db.prepare('UPDATE access_rules SET read=0 WHERE agent_id=?').bind(user.a.id).run();
+  expect((await submitWrite(user.c,p,bytes('x'),'text/plain',null,key())).status).toBe('succeeded');
+  await expect(submitWrite(user.c,p,bytes('x'),'text/plain',null,key())).rejects.toMatchObject({status:409});
+  for (const route of ['files?prefix=/mine/','files/metadata?path='+p,'files/content?path='+p])expect((await get(route)).status).toBe(403);
+  expect(await (await get('actions')).json()).toMatchObject({actions:[],cursor:null});
+ });
+ it('returns not_found for authorized mutations on a missing file only',async()=>{
+  for(const p of ['/mine/absent','/other/absent']) {
+   const status=p.startsWith('/mine/')?404:403;
+   await expect(submitDelete(user.c,p,'guess',key())).rejects.toMatchObject({status});
+   await expect(submitWrite(user.c,p,bytes('x'),'text/plain','guess',key())).rejects.toMatchObject({status});
+  }
+ });
+ it('exposes no move or rename operation and leaves source files, rules and locks intact',async()=>{
+  const p='/mine/a',other='/mine/b';await write(p);await write(other);
+  await change(p,'blocked');await update(other,{locked:true});
+  const before=await shareState(f.context(),p);
+  for (const source of [p,'/mine/'])for(const op of ['move','rename']) {
+   const result=await http('/api/v1/files/'+op,'POST',{source,destination:'/elsewhere/'});
+   expect(result.status).toBe(404);
+  }
+  expect(mcpTools.some(t=>/move|rename/.test(t.name))).toBe(false);
+  expect(await shareState(f.context(),p)).toEqual(before);
+  expect((await shareState(f.context(),other)).locked).toBe(true);
+  for(const path of [p,other])expect((await readFile(f.context(),path)).data.length).toBe(4);
+ });
+});

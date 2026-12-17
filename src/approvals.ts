@@ -1,5 +1,5 @@
 import { actionAccess, actionActor, actionInput, actionScopeSQL, actionSummary, authoritySQL, verifyAction } from './action-records';
-import { grantSummary } from './access';
+import { accessPredicate, grantSummary } from './access';
 import { active, requireOwner, requireSecret } from './auth';
 import { audit, auditStatement } from './audit';
 import { readAudit } from './audit-query';
@@ -68,8 +68,11 @@ export async function listActions(c: Context,limit=50,cursor?: string) {
    created=v.created;after=v.after;
   }catch{assert(false,'invalid_cursor');}
  }
+ // A known ID can be polled with the original permission. Discovery also
+ // needs read, or a write-only grant could enumerate old paths and revisions.
  const rows=await all(c,`SELECT a.id,a.approval_id,a.status,a.expires_at,a.result_revision,a.result_metadata,a.error_code,a.result_expires_at,a.operation,a.target,a.created_at
   FROM actions a WHERE a.agent_id=? AND ${actionScopeSQL}
+  AND (a.operation NOT IN ('file.write','file.delete') OR ${accessPredicate('read','a.agent_id','a.target')})
   AND (a.created_at<? OR (a.created_at=? AND a.id<?)) ORDER BY a.created_at DESC,a.id DESC LIMIT ?`,c.actor.agentId,created,created,after,limit+1);
  const page=rows.slice(0,limit),last=page.at(-1);
  const next=rows.length>limit?base64(bytes(JSON.stringify(await seal(c.env,'actions.cursor',identity,1,
