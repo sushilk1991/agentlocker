@@ -45,9 +45,15 @@ does not recover them. Keep key backups outside the Cloudflare account.
 
 ## Upgrades
 
-This checkout has migrations 0001–0004 and schema version 4. Local tests cover
-empty-database migration and prior-schema preservation. A release must state
-which source versions it supports and whether old code can use the new schema.
+This checkout requires migrations 0001–0005 and schema version 5.
+Migration 0005 preserves each nonempty folder grant and expiry as an allow.
+It renames the old table to `folder_grants_0004`. Configured lockers start
+with root review for deletes and overwrites. Keys start on only if a stored
+key exists. New lockers start with both features off.
+
+Plan a maintenance window. A schema 4 Worker cannot serve schema 5.
+Do not roll back the Worker alone. Test a backup and matching restore before
+upgrading. The archived table is a migration snapshot and will go stale.
 No production upgrade or rollback drill is recorded yet.
 
 Before an upgrade, take and verify a consistent backup. Stop protected activity

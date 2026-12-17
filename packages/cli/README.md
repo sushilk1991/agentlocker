@@ -21,6 +21,7 @@ and tests the package. It does not publish to npm.
 agentlocker configure --url https://your-locker.example.com --label coding
 agentlocker whoami
 agentlocker files list /notes/ --json
+agentlocker files list /notes/ --query plan --json
 agentlocker files put ./draft.txt /notes/draft.txt --json
 agentlocker files get /notes/draft.txt --output ./download.txt
 agentlocker files delete /notes/draft.txt --revision '<revision>' --json
@@ -39,7 +40,7 @@ HTTP routes. Their flows are tested against the bundled Worker with local D1/R2.
 List pages default to 50 entries and allow up to 100. Follow the returned cursor.
 
 Uploads stream over HTTP and are create-only by default. A replacement needs
-`--revision <id>` and owner approval. Uploads allow 10 MiB. Downloads publish the
+`--revision <id>`. Folder rules can require approval for replacements and deletes. Uploads allow 10 MiB. Downloads publish the
 complete file atomically. Existing outputs need `--force`; failed downloads leave
 no partial output. Rule-gated reads return an action until approved. `--wait`
 on a file get downloads the retained result after success.

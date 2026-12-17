@@ -25,10 +25,15 @@ Preserve these rules when changing code:
 - Agent tokens are stored as hashes. Only issuance returns a new token once.
 - Provider secrets use AES-GCM with WebCrypto and a separate Worker key.
   Saved values have no retrieval API. A secret grant permits proxy use only.
-- Canonical folder prefixes enforce independent read, write, and delete grants.
-  Grants add together. A narrow grant does not cancel a broader one.
-- Agent deletes, replacements, and all proxy sends need owner approval.
-  This includes GET and HEAD. Additional owner rules can gate other actions.
+- Follow DESIGN.md §9. Only src/access.ts reads or writes access_rules. Use
+  canonical paths, current D1 decisions, and SQL filtering before pagination.
+  Folder and exact-file allows add independent read, write and delete bits.
+  Disabled agents, locks and matching denies override every allow.
+  Denials return 403 and require an audit event. Check access before existence,
+  again before releasing bytes and inside the publication transaction.
+- New lockers version writes and soft-delete within grants. Folders can require
+  review for delete and overwrite. Upgrades preserve both root review rules.
+  Keys are opt-in. Every proxy send needs approval, including GET and HEAD.
 - Review binds complete immutable inputs and content hashes to an exact digest.
   Recheck credential, grants, versions, policy, and expiry before execution.
 - Polling status or results never dispatches work. `pending`, `ready`, and
@@ -80,7 +85,9 @@ Keep `.dev.vars` private and ignored. Never commit live resource identifiers.
 uploads code. Run it only when deployment is authorized. Keep the ignored
 `.agentlocker/` deployment record. Never change an existing deployment ID.
 `npm run setup:local` creates private `.dev.vars` once and applies local migrations.
-It uses `http://localhost:8787` by default. `npm run test:smoke` uses the explicit
+It uses `http://localhost:8787` by default. After a web build, use
+`npm run test:smoke -- --local` for a disposable Miniflare locker.
+Without that flag, `npm run test:smoke` uses the explicit
 `AGENTLOCKER_URL` and `AGENTLOCKER_OWNER_TOKEN` environment values. Use a disposable
 locker: smoke creates agents, grants, files, and a secret, then disables/revokes
 them and soft-deletes its files. Grant changes can invalidate existing approvals.
