@@ -50,8 +50,11 @@ function AccessRow({row, resource, locked, busy, status, save}: {
  }
  function change(next: ShareLevel) {
   setEditingExpiry(false);
+  // Keep a live expiry when switching levels. Resending one that already passed
+  // would save a rule that grants nothing while the row reads Saved.
+  const keep = expiresAt !== null && expiresAt > Date.now() ? expiresAt : null;
   save({changes: [next === 'read' || next === 'edit'
-   ? {agentId, level: next, expiresAt}
+   ? {agentId, level: next, expiresAt: keep}
    : {agentId, level: next}]});
  }
  return <li className="share-row">

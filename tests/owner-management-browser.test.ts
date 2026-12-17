@@ -9,6 +9,7 @@ import { submitWrite, submitDelete } from '../src/file-actions';
 import { agentGrants } from '../src/owner';
 import { replaceGrants } from '../src/agents';
 import { saveSecret } from '../src/secrets';
+import { share } from '../src/access';
 
 const origin = 'http://127.0.0.1:18766';
 describe.each(browserMatrix)('React owner management at $width px in $theme with real Worker, D1, R2', ({width, theme}) => {
@@ -120,6 +121,27 @@ describe.each(browserMatrix)('React owner management at $width px in $theme with
   await ui(access).toBeEnabled(); await expectNoPageOverflow(page);
   expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   await page.keyboard.press('Escape'); await ui(share).toBeFocused(); await logout();
+ });
+ it('gives live access when the owner changes the level of an expired share', async () => {
+  const {a, t} = await setupAgent(f, false), path = '/lapsed/plan.txt';
+  await submitWrite(f.context(), path, new TextEncoder().encode('Draft'), 'text/plain', null, key());
+  const expectedVersion = (await f.db.prepare('SELECT config_version FROM settings').first<number>('config_version'))!;
+  await share(f.context(), {expectedVersion, resource: path, changes: [{agentId: a.id, level: 'read', expiresAt: Date.now() - 60000}]}, key());
+  const read = async () => {
+   const response = await f.runtime.dispatchFetch(origin + '/api/v1/files/content?' + new URLSearchParams({path}), {headers: {authorization: 'Bearer ' + t.token}});
+   await response.arrayBuffer(); return response.status;
+  };
+  expect(await read()).toBe(403);
+  await login('/files');
+  await page.getByRole('button', {name: 'Open /lapsed/'}).click();
+  const reader = await openFile(path);
+  await reader.getByRole('button', {name: 'Share ' + path}).click();
+  const dialog = page.getByRole('dialog'), access = dialog.getByRole('combobox', {name: 'Access for ' + a.name, exact: true});
+  await ui(access).toHaveValue('read'); await ui(dialog).toContainText('Expired');
+  await access.selectOption('edit'); await ui(dialog.getByText('Saved', {exact: true})).toBeVisible();
+  await ui(access).toHaveValue('edit');
+  expect(await read()).toBe(200);
+  await dialog.getByRole('button', {name: 'Done'}).click(); await logout();
  });
  it('creates, replaces, downloads, deletes, and restores exact bytes while keeping uploaded HTML inert', async () => {
   await login('/files');
