@@ -123,6 +123,9 @@ describe('published index and live permissions',()=>{
    const absent=await data(await find('absent'));
    expect(absent).toEqual({files:[],cursor:null});
    for(const term of ['lockedonly','blockedonly','outsideonly','blocked','locked'])expect(await data(await find(term))).toEqual(absent);
+   const list=mcp?await rpc('locker_files_list',{prefix:'/'}):await http('/api/v1/files');
+   expect((await data(list)).files.map((v:any)=>v.path)).toEqual(['/mine/a','/mine/b']);
+   expect(await events(list)).toMatchObject([{operation:'files.list',decision:'allow',target:'/'}]);
    const first=await find('shared',{limit:1});
    const page=await data(first);
    expect(page.files).toHaveLength(1);expect(page.cursor).toBeTruthy();
@@ -138,7 +141,24 @@ describe('published index and live permissions',()=>{
    expect((await data(await find('shared'))).error.code).toBe('access_denied');
   });
 
-  it(transport+' audits each operation and one attributed denial, then refuses the first request after disable',async()=>{
+  it(transport+' attributes each denied file operation exactly once without checking file existence',async()=>{
+   const path='/private/x',prefix='/private/',url='/api/v1/files/content?path='+path,rev=key();
+   const denied=async(r:Response,operation:string,target:string)=>{
+    if(!mcp)expect(r.status).toBe(403);
+    expect((await data(r)).error.code).toBe('access_denied');
+    expect(await events(r)).toMatchObject([{agent_id:user.a.id,token_id:user.t.id,operation,target,
+     decision:'deny',result:'access_denied',reason_code:'access_denied'}]);
+   };
+   await denied(mcp?await rpc('locker_file_read',{path}):await http(url),'file.read',path);
+   await denied(mcp?await rpc('locker_file_write',{path,text:'x',create_only:true,media_type:'text/plain',idempotency_key:key()})
+    :await http(url,false,'PUT','x',{'if-none-match':'*','content-type':'text/plain'}),'file.write',path);
+   await denied(mcp?await rpc('locker_file_delete',{path,expected_revision:rev,idempotency_key:key()})
+    :await http(url,false,'DELETE',undefined,{'if-match':'"'+rev+'"'}),'file.delete',path);
+   await denied(mcp?await rpc('locker_files_list',{prefix}):await http('/api/v1/files?prefix='+prefix),'files.list',prefix);
+   await denied(await find('x',{prefix}),'files.search',prefix);
+  });
+
+  it(transport+' audits each operation, then refuses the first request after disable',async()=>{
    const path='/mine/record.md',url='/api/v1/files/content?path='+path;
    const checked=async(r:Response,operation:string,result:string,target=path,decision='allow')=>{
     const rows=await events(r);
@@ -157,7 +177,6 @@ describe('published index and live permissions',()=>{
    await checked(await find('hello'),'files.search','listed','/');
    await checked(mcp?await rpc('locker_file_delete',{path,expected_revision:written.result_revision,idempotency_key:key()})
     :await http(url,false,'DELETE',undefined,{'if-match':'"'+written.result_revision+'"'}),'file.delete','deleted');
-   await checked(mcp?await rpc('locker_file_read',{path:'/private/x'}):await http('/api/v1/files/content?path=/private/x'),'file.read','access_denied','/private/x','deny');
    expect((await find('hello')).status).toBe(200);
    await setAgentStatus(f.context(),user.a.id,'disabled');
    const denied=await find('hello');expect(denied.status).toBe(403);
