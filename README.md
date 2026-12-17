@@ -112,11 +112,13 @@ npm run build
 
 `npm test` includes unit, local D1/R2 integration, and browser tests. The MCP
 check uses the real official client against a disposable local Worker. The build
-command is a Wrangler dry-run. These commands do not deploy. Chromium may need
+command bundles the Worker and checks it in local Miniflare. These commands do
+not deploy. Chromium may need
 system libraries on a fresh Linux machine.
 `npm run test:browser` runs the Chromium flows at 1280px and 390px in light and
 dark. The gallery goes in `test-results/owner-gallery/`. Recreate the
 [Phase 0 screenshots](docs/screenshots/phase0/) with `npm run screenshots`.
+Run `npm run screenshots:search` for the [Activity, agent and search gallery](docs/screenshots/phase1-search/).
 
 See [local development](docs/development.md) for running your own local locker.
 Read [AGENTS.md](AGENTS.md) before changing the code.

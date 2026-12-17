@@ -61,7 +61,7 @@ git diff --check
 Choose checks that cover the change. `npm test` runs unit, Miniflare D1/R2, and
 owner browser tests. `npm run test:clients` focuses on the SDK and CLI.
 `npm run test:mcp` starts and stops a disposable Wrangler server and uses the
-official MCP client. `npm run build` only bundles with a deploy dry-run.
+official MCP client. `npm run build` bundles locally and checks the Worker in Miniflare.
 
 Keep Vitest `fileParallelism: false`. If a Miniflare/D1 test fails only with a
 local workerd socket error (`fetch failed`, `other side closed`, `ECONNRESET`),

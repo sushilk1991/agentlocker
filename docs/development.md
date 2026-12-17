@@ -27,7 +27,11 @@ permission to install system packages.
 | `npm run test:mcp` | Official MCP client against a real disposable `wrangler dev` process. |
 | `npm run test:clients` | SDK/CLI units and real local HTTP and Worker clients. |
 | `npm run clients:build` | SDK declarations and standalone CLI output. |
-| `npm run build` | Vite UI build, then Wrangler `--dry-run`; no deployment. |
+| `npm run build` | Vite and esbuild bundles, then a local Worker health check. |
+
+Set `AL_TEST_PORT_BASE` for isolated browser, client and MCP test ports in
+parallel checkouts. Reserve the base through base + 6. The Phase 1 gallery
+uses loopback port 8933. Run `npm run screenshots:search` separately.
 
 Tests use production SQL migrations and disposable credentials. They dispose
 their runtimes and stop child servers. Keep Vitest `fileParallelism: false`.
@@ -124,8 +128,10 @@ separately. The typed owner client calls the existing HTTP routes.
 Wrangler and rebuilds after UI edits. Reload the browser to see changes. It serves
 the app and API at the same URL, with the production security headers. Stop it
 with Ctrl+C. Wrangler flags still work, such as `npm run dev -- --port 8788`.
-`npm run build` builds the UI and
-then runs the Worker deploy dry-run. The deployment script builds the UI before
+`npm run build` builds the UI and bundles the Worker entry point in
+`wrangler.jsonc` to `dist/index.js`. It loads that bundle with Wrangler’s local
+bindings in Miniflare and checks health, D1 and R2. It makes no deployment.
+The deployment script builds the UI before
 any remote step. The Cloudflare button still uses `npm run deploy`.
 
 Workers static assets use `ASSETS` with `run_worker_first: true`. Only known app
