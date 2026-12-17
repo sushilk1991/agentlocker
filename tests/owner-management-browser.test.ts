@@ -32,6 +32,7 @@ describe.each(browserMatrix)('React owner management at $width px in $theme with
  }
  async function confirm() {await page.getByRole('alertdialog').getByRole('button', {name: 'Confirm decision', exact: true}).click();}
  async function logout() {
+  if (width === 390 && await page.locator('#reader').isVisible()) await page.getByRole('button', {name: 'Back to folder'}).click();
   if (width === 390) await page.getByRole('button', {name: 'Open navigation'}).click();
   await page.getByRole('button', {name: 'Sign out', exact: true}).click(); await ui(page.getByRole('heading', {name: 'Sign in to your locker'})).toBeVisible();
  }
@@ -41,6 +42,10 @@ describe.each(browserMatrix)('React owner management at $width px in $theme with
   const reader = page.locator('#reader');
   await ui(reader.getByRole('heading', {name: path.split('/').at(-1), exact: true})).toBeVisible();
   return reader;
+ }
+ async function fileAction(name: string) {
+  await page.getByRole('button', {name: 'File actions', exact: true}).click();
+  return page.locator('.file-menu').getByRole('button', {name, exact: true});
  }
  async function owner(route: string, method: string, body: unknown) {
   return f.runtime.dispatchFetch(origin + '/api/v1/owner/' + route, {method, headers: {authorization: 'Bearer ' + f.env.OWNER_TOKEN, 'content-type': 'application/json', 'idempotency-key': key()}, body: JSON.stringify(body)});
@@ -158,47 +163,54 @@ describe.each(browserMatrix)('React owner management at $width px in $theme with
   expect(writes[0]['if-none-match']).toBe('*'); expect(writes[0]['if-match']).toBeUndefined();
   await page.getByText('Go to folder', {exact: true}).click();
   await page.locator('#file-filter').getByLabel('Folder prefix', {exact: true}).fill('/browser/'); await page.getByRole('button', {name: 'Browse files', exact: true}).click();
-  const card = await openFile(path); await ui(card).toContainText('Edited by Owner'); const attachment = await downloaded(card.getByRole('button', {name: 'Download file', exact: true}));
+  const card = await openFile(path); await ui(card).toContainText('Edited by Owner'); const attachment = await downloaded(await fileAction('Download file'));
   expect(attachment.name).toBe('report.html'); expect(attachment.bytes.equals(original)).toBe(true); expect(await page.evaluate(() => 'filePwned' in window)).toBe(false);
-  await card.getByRole('button', {name: 'Replace file', exact: true}).click(); await ui(page.locator('#file-precondition')).toContainText(first);
+  await (await fileAction('Replace file')).click(); await ui(page.locator('#file-precondition')).toContainText(first);
   await page.getByLabel('File to upload').setInputFiles({name: 'report.txt', mimeType: 'text/plain', buffer: replacement}); await page.getByRole('button', {name: 'Upload file', exact: true}).click();
   const digest = createHash('sha256').update(replacement).digest('hex'); await ui(page.getByRole('alertdialog')).toContainText(first); await ui(page.getByRole('alertdialog')).toContainText(digest); await confirm();
   await ui.poll(async () => (await f.db.prepare('SELECT current_revision_id FROM files WHERE path=?').bind(path).first<any>()).current_revision_id).not.toBe(first);
   await ui(page.locator('#notice')).toContainText('File saved.');
   await card.getByRole('button', {name: 'View raw'}).click(); await ui(card).toContainText(digest); const second = (await f.db.prepare('SELECT current_revision_id FROM files WHERE path=?').bind(path).first<any>()).current_revision_id;
   expect(writes[1]['if-match']).toBe('"' + first + '"'); expect(writes[1]['x-confirm-content-sha256']).toBe(digest);
-  await card.getByRole('button', {name: 'Revisions and restore', exact: true}).click(); await ui(page.locator('#file-history')).toContainText('Restore deadline:');
-  await card.getByRole('button', {name: 'Delete file', exact: true}).click(); await page.getByRole('alertdialog').getByRole('button', {name: 'Cancel', exact: true}).click(); expect(deletes).toHaveLength(0);
-  await card.getByRole('button', {name: 'Delete file', exact: true}).click(); await confirm(); await ui(page.locator('#notice')).toContainText('File deleted');
+  await card.getByRole('button', {name: /versions?/i}).click(); await ui(page.locator('#file-history')).toContainText('Restore deadline:');
+  await (await fileAction('Delete file')).click(); await page.getByRole('alertdialog').getByRole('button', {name: 'Cancel', exact: true}).click(); expect(deletes).toHaveLength(0);
+  await (await fileAction('Delete file')).click(); await confirm(); await ui(page.locator('#notice')).toContainText('File deleted');
   expect(deletes[0]['if-match']).toBe('"' + second + '"'); expect(deletes[0]['x-confirm-revision']).toBe(second); await ui(card.getByRole('button', {name: 'Download file', exact: true})).toHaveCount(0);
   await ui(page.locator('#file-history')).toContainText('(tombstone)');
-  const old = page.locator('#file-history section').filter({has: page.getByRole('heading', {name: first, exact: true})});
+  await card.getByRole('button', {name: 'File actions'}).click();
+  await ui(page.locator('.file-menu')).toBeVisible();
+  await ui(page.locator('.file-menu').getByText('Download file')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const old = page.locator('#file-history');
+  await old.locator('.version-row').filter({hasText: 'v1'}).click();
   expect((await downloaded(old.getByRole('button', {name: 'Download revision', exact: true}))).bytes.equals(original)).toBe(true);
-  await old.getByRole('button', {name: 'Restore revision', exact: true}).click(); await confirm(); await ui(page.locator('#notice')).toContainText('File restored.');
-  expect(restores[0]).toEqual({source_revision: first, expected_revision: second}); expect((await downloaded(card.getByRole('button', {name: 'Download file', exact: true}))).bytes.equals(original)).toBe(true);
+  await old.getByRole('button', {name: 'Restore this version', exact: true}).click(); await ui(page.locator('#notice')).toContainText('File restored.');
+  expect(restores[0]).toEqual({source_revision: first, expected_revision: second}); expect((await downloaded(await fileAction('Download file'))).bytes.equals(original)).toBe(true);
   const restored = await f.db.prepare('SELECT current_revision_id,deleted_at FROM files WHERE path=?').bind(path).first<any>(); expect(restored.deleted_at).toBeNull(); expect([first, second].includes(restored.current_revision_id)).toBe(false);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   page.off('request', observe); await logout(); await ui(page.locator('#file-list')).toHaveCount(0); await ui(page.locator('#file-history')).toHaveCount(0); await ui(page.locator('#upload-path')).toHaveCount(0);
  });
  it('refuses stale replace, delete, and restore preconditions and never refreshes an open upload draft', async () => {
   const path = '/browser/conflict.txt', first = await submitWrite(f.context(), path, new TextEncoder().encode('initial'), 'text/plain', null, key());
-  await login('/files?prefix=/browser/'); const card = await openFile(path); await card.getByRole('button', {name: 'Replace file', exact: true}).click();
+  await login('/files?prefix=/browser/'); const card = await openFile(path); await (await fileAction('Replace file')).click();
   await page.getByLabel('File to upload').setInputFiles({name: 'new.txt', mimeType: 'text/plain', buffer: Buffer.from('stale replacement')});
-  await card.getByRole('button', {name: 'Revisions and restore', exact: true}).click();
+  await card.getByRole('button', {name: /versions?/i}).click();
   const changed = await submitWrite(f.context(), path, new TextEncoder().encode('new current'), 'text/plain', first.result_revision!, key());
   await page.getByRole('button', {name: 'Refresh now', exact: true}).click(); await page.getByRole('button', {name: 'Upload file', exact: true}).click(); await confirm();
   await ui(page.locator('#notice')).toContainText('The file revision has changed'); await ui(page.locator('#notice')).toContainText('Request'); await ui(page.locator('#file-precondition')).toContainText(first.result_revision!);
-  await card.getByRole('button', {name: 'Delete file', exact: true}).click(); await confirm(); await ui(page.locator('#notice')).toContainText('The file revision has changed');
+  await (await fileAction('Delete file')).click(); await confirm(); await ui(page.locator('#notice')).toContainText('The file revision has changed');
+  await card.getByRole('button', {name: 'Back to file'}).click();
   // Reload the list to view the changed revision, then change it again before restore.
   await page.getByText('Go to folder', {exact: true}).click();
   const browsed = page.waitForResponse(response => response.url().includes('/owner/files?'));
   await page.getByRole('button', {name: 'Browse files', exact: true}).click(); await browsed;
   await ui(card.locator('.plain-text')).toHaveText('new current');
   await card.getByRole('button', {name: 'View raw'}).click(); await ui(card).toContainText(changed.result_revision!);
-  await card.getByRole('button', {name: 'Revisions and restore', exact: true}).click();
+  await card.getByRole('button', {name: /versions?/i}).click();
   const third = await submitWrite(f.context(), path, new TextEncoder().encode('third'), 'text/plain', changed.result_revision!, key());
-  const old = page.locator('#file-history section').filter({has: page.getByRole('heading', {name: first.result_revision!, exact: true})});
-  await old.getByRole('button', {name: 'Restore revision', exact: true}).click(); await confirm(); await ui(page.locator('#notice')).toContainText('The file revision has changed');
+  const old = page.locator('#file-history');
+  await old.locator('.version-row').filter({hasText: 'v1'}).click();
+  await old.getByRole('button', {name: 'Restore this version', exact: true}).click(); await ui(page.locator('#notice')).toContainText('The file revision has changed');
   expect((await f.db.prepare('SELECT current_revision_id FROM files WHERE path=?').bind(path).first<any>()).current_revision_id).toBe(third.result_revision);
   await ui(page.locator('#file-precondition')).toContainText(first.result_revision!); await logout();
  });

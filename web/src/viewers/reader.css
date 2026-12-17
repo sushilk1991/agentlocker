@@ -1,0 +1,99 @@
+.reader-heading { padding-block: 7px; min-height: 63px; }
+.reader-title { flex: 1; min-width: 0; }
+.reader-title :is(h2,p) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader-title p { display: flex; gap: 4px; margin-top: 4px; }
+.reader-title p bdi { overflow: hidden; text-overflow: ellipsis; }
+.reader-title time { flex: none; }
+.file-actions { position: relative; }
+.file-actions > .button, .reader-heading .file-back { padding-inline: 8px; }
+.file-menu {
+ position: absolute; right: 0; top: 100%; z-index: 4; width: 176px;
+ padding: 4px; border: 1px solid var(--border); border-radius: 8px;
+ background: var(--card); box-shadow: 0 8px 32px #0002;
+}
+.file-menu button { display: block; text-align: start; width: 100%; padding: 8px 12px; border-radius: 4px; }
+.file-menu .delete { color: var(--danger); }
+.reader-content { padding-block: 12px 24px; }
+.reader-content .skeleton { min-height: 320px; }
+.reader-tools, .compare-tools, .history-heading, .version-state { display: flex; align-items: center; gap: 8px; }
+.reader-tools { flex-wrap: wrap; margin-bottom: 12px; gap: 4px; }
+.reader-tools > button:not(.button) {
+ display: inline-flex; align-items: center; justify-content: center; padding: 6px 8px;
+ min-height: 32px; gap: 8px; font-weight: 500; border-radius: 6px; color: var(--muted);
+}
+.reader-tools > button[aria-pressed=true]:not(.button), .reader-tools > button:not(.button):hover,
+.file-menu button:hover, .version-row:hover, .version-row[aria-pressed=true] { background: var(--wash); color: var(--foreground); }
+.reader-tools button:disabled { cursor: not-allowed; opacity: .5; }
+.mode-tools > button:first-child, .editor .reader-tools > :nth-child(2) { margin-right: auto; }
+.mode-tools { margin-inline: -8px; }
+.editor textarea { min-height: max(340px, 54dvh); font: .93em/1.75 var(--mono); padding: 16px; tab-size: 2; }
+.editor .warning p { color: inherit; }
+.editor .warning pre { max-height: 180px; overflow: auto; }
+.html-preview { width: 100%; height: max(320px, 56dvh); border: 1px solid var(--border); border-radius: 6px; }
+.history-heading { justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; }
+.timeline { max-height: 240px; overflow-y: auto; border-block: 1px solid var(--border); padding-block: 4px; }
+.version-row {
+ display: grid; grid-template-columns: 4ch minmax(0, 1fr) auto minmax(32%, auto) 10ch;
+ width: 100%; gap: 8px; align-items: center; text-align: start; padding: 10px 8px; border-radius: 6px;
+}
+.version-row bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.version-row:focus-visible { outline-offset: -2px; }
+.version-row time, .version-row > span:last-child { color: var(--muted); text-align: end; }
+.version-row .badge { display: flex; align-items: center; gap: 4px; font-size: var(--text-label); line-height: 16px; padding: 2px 4px; }
+.compare-tools { margin-block: 16px 12px; }
+.compare-tools label:not(.queue-row) { margin: 0 0 0 8px; font-weight: 400; color: var(--muted); }
+.compare-tools select, .reader-tools select { width: auto; padding: 4px 8px; min-height: 36px; }
+.compare-tools button, .reader-tools .backdrop-select { margin-left: auto; }
+.line-diff {
+ font: .93em/1.7 var(--mono); border: 1px solid var(--border); border-radius: 6px;
+ overflow: hidden; font-variant-numeric: tabular-nums;
+}
+.diff-line {
+ display: grid; grid-template-columns: 4ch 4ch 3ch minmax(0,1fr); gap: 4px;
+ padding: 4px 12px 4px 4px; min-height: 28px;
+}
+.diff-line span { user-select: none; color: var(--muted); text-align: end; }
+.diff-line span:nth-child(3) { text-align: center; color: var(--foreground); }
+.diff-line code { white-space: pre-wrap; tab-size: 2; font-family: inherit; unicode-bidi: isolate; }
+.diff-line.added { background-color: var(--diff-add); }
+.diff-line.removed { background-color: var(--diff-del); }
+.diff-line mark { color: inherit; background: color-mix(in srgb, var(--foreground) 13%, transparent); border-radius: 2px; font-weight: 600; }
+.diff-line.gap { color: var(--muted); background: var(--wash); }
+.deadline { margin-top: 12px; }
+.image-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.reader-content figcaption { margin-bottom: 8px; color: var(--muted); }
+.image-stage {
+ display: flex; height: max(320px, 52dvh); overflow: auto; border: 1px solid var(--border); border-radius: 6px;
+ background: #fafafa;
+}
+.image-stage img { margin: auto; max-width: 100%; max-height: 100%; height: auto; flex: none; object-fit: contain; }
+.image-pair .image-stage { height: clamp(136px, 23vw, 320px); }
+.image-stage[data-backdrop=Dark] { background: #0f0f11; }
+.image-stage[data-backdrop=Checkerboard] { background: repeating-conic-gradient(var(--wash) 0 25%, var(--card) 0 50%) 0 0/24px 24px; }
+#file-history { container-type: inline-size; margin-top: 0; }
+@container (max-width: 550px) {
+ .version-row { grid-template-columns: 4ch minmax(0, 1fr) auto; gap: 4px; padding: 8px; }
+ .version-row strong { grid-row: span 2; }
+ .version-row time { grid-column: 2; text-align: start; }
+ .version-state { justify-content: end; gap: 4px; }
+ .diff-line { grid-template-columns: 3ch 3ch 2ch minmax(0,1fr); gap: 2px; padding-right: 8px; }
+}
+@media (max-width: 850px) {
+ .page:has(.drive.has-file) { padding: 0; }
+ .page:has(.drive.has-file) .page-heading { margin: 0 0 8px; }
+ .page:has(.drive.has-file) .files-tools { padding-inline: 16px; }
+ .page:has(.drive.has-file):not(:has(.files-tools [open])) :is(.files-tools, .page-heading) { display: none; }
+ .drive.has-file { border: none; border-radius: 0; min-height: 100dvh; }
+ .reader-heading { padding: 8px; gap: 4px; }
+ .reader-heading .button { padding-inline: 8px; }
+ .reader-title { margin-right: 4px; }
+ .reader-title p { margin: 0; }
+ .reader-title p span { display: none; }
+ .reader-content { padding: 12px 16px 24px; max-width: 752px; }
+ .page:has(.drive.has-file) #notice:not(:empty) { padding: 12px 16px; margin: 0; }
+ .editor .reader-tools { gap: 0; }
+}
+@media (pointer: coarse) {
+ .version-row { min-height: 44px; }
+ .reader-tools > button:not(.button), .reader-tools select, .compare-tools select, .file-menu button { min-height: 44px; min-width: 44px; }
+}

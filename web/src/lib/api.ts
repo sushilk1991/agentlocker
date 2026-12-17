@@ -165,6 +165,7 @@ export class OwnerApi {
   return this.request<{rules: {resource: string; effect: 'allow' | 'deny'}[]}>(`agents/${encodeURIComponent(id)}/access`, {signal});
  }
  files(prefix: string, cursor: string | null, signal: AbortSignal) {return this.request<{files: FileEntry[]; cursor: string | null}>('files?' + new URLSearchParams({prefix, limit: '50', ...(cursor ? {cursor} : {})}), {signal});}
+ fileMetadata(path: string) {return this.request<Pick<FileEntry, 'revision' | 'hash' | 'length'>>('files/metadata?' + new URLSearchParams({path}));}
  revisions(path: string, cursor: string | null, signal: AbortSignal) {return this.request<{revisions: FileRevision[]; cursor: string | null}>('files/revisions?' + new URLSearchParams({path, limit: '50', ...(cursor ? {cursor} : {})}), {signal});}
  upload(path: string, bytes: Uint8Array, mediaType: string, revision?: string, digest?: string) {
   return this.request<FileResult>('files/content?' + new URLSearchParams({path}), {method: 'PUT', bytes, action: true, headers: {'content-type': mediaType,
