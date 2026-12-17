@@ -10,7 +10,7 @@ import { agentGrants } from '../src/owner';
 import { saveSecret } from '../src/secrets';
 
 let f:Awaited<ReturnType<typeof database>>,browser:Browser,page:Page;
-const origin='http://127.0.0.1:18765';
+const origin='http://127.0.0.1:' + (Number(process.env.AL_TEST_PORT_BASE ?? 18765) + 0);
 async function loginReact() {
  await page.goto(origin+'/approvals'); await page.getByLabel('Owner token', {exact:true}).fill(f.env.OWNER_TOKEN);
  await page.getByRole('button', {name:'Sign in',exact:true}).click();

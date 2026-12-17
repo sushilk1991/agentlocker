@@ -16,7 +16,7 @@ export async function freePort() {
 
 export async function mcpRuntime(upstream:string) {
  const dir=await mkdtemp(join(tmpdir(),'agentlocker-mcp-'));
- const port=await freePort(),origin=`http://127.0.0.1:${port}`;
+ const port=process.env.AL_TEST_PORT_BASE ? Number(process.env.AL_TEST_PORT_BASE)+4 : await freePort(),origin=`http://127.0.0.1:${port}`;
  const owner=randomBytes(32).toString('hex'),control=randomBytes(32).toString('hex');
  const config=join(dir,'wrangler.json'),state=join(dir,'state');
  const wrangler=resolve('node_modules/wrangler/bin/wrangler.js');
@@ -74,7 +74,7 @@ export async function mcpRuntime(upstream:string) {
  } catch(error) {await dispose();throw error;}
  return {origin,owner,control,
   async start() {
-   dev=startChild(['dev','--local','--ip','127.0.0.1','--port',String(port),'--persist-to',state,'--log-level','error','--no-show-interactive-dev-session']);
+   dev=startChild(['dev','--local','--ip','127.0.0.1','--port',String(port),...(process.env.AL_TEST_PORT_BASE ? ['--inspector-port',String(port+1)] : []),'--persist-to',state,'--log-level','error','--no-show-interactive-dev-session']);
    const deadline=Date.now()+60000;
    while(Date.now()<deadline && dev.exitCode===null) {
     try {if((await fetch(origin+'/healthz',{signal:AbortSignal.timeout(500)})).ok)return;}catch{}

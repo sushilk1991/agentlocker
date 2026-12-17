@@ -9,7 +9,7 @@ import { saveSecret } from '../src/secrets';
 import { submitDelete, submitWrite } from '../src/file-actions';
 import { submitProxy } from '../src/proxy';
 
-const origin = 'http://127.0.0.1:18767';
+const origin = 'http://127.0.0.1:' + (Number(process.env.AL_TEST_PORT_BASE ?? 18765) + 2);
 describe.each(browserMatrix)('Owner shell and screenshot gallery at $width px in $theme', ({width, theme}) => {
  let f: Awaited<ReturnType<typeof database>>, browser: Browser, page: Page;
  let deletion: Awaited<ReturnType<typeof submitDelete>>;

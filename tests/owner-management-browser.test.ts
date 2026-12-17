@@ -11,7 +11,7 @@ import { replaceGrants } from '../src/agents';
 import { saveSecret } from '../src/secrets';
 import { share } from '../src/access';
 
-const origin = 'http://127.0.0.1:18766';
+const origin = 'http://127.0.0.1:' + (Number(process.env.AL_TEST_PORT_BASE ?? 18765) + 1);
 describe.each(browserMatrix)('React owner management at $width px in $theme with real Worker, D1, R2', ({width, theme}) => {
  let f: Awaited<ReturnType<typeof database>>, browser: Browser, page: Page;
  beforeAll(async () => {f = await database(true, true, undefined, origin); browser = await chromium.launch({headless: true, args: ['--disable-features=MacAppCodeSignClone']}); page = await browser.newPage({viewport: {width, height: 900}, colorScheme: theme}); page.setDefaultTimeout(5000);});
