@@ -7,6 +7,7 @@ import { disableAgent } from '../lib/disable-agent';
 import { toast } from 'sonner';
 import type { SearchHit, Agent } from '../lib/api';
 import { visibleText } from '../lib/review';
+import { excerptStart } from '../lib/excerpt';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 import './palette.css';
 
@@ -14,11 +15,8 @@ type Result = {group: 'Files'|'Agents'|'Commands'; label: string; url: string; f
 function Snippet({file}: {file: SearchHit}) {
  const text = file.snippet ?? '', parts:ReactNode[] = [];
  // Keep the match in view even if the FTS excerpt starts with a long word.
- let offset = Math.max(0, (file.highlights?.[0]?.[0] ?? 0)-24);
- if (offset>0 && text!==file.path) {
-  if (/[\uDC00-\uDFFF]/.test(text[offset]))offset--;
-  parts.push('…');
- } else offset=0;
+ let offset = text===file.path ? 0 : excerptStart(text, file.highlights?.[0]?.[0] ?? 0);
+ if (offset>0) parts.push('…');
  for (const [start,end] of file.highlights ?? []) {
   parts.push(visibleText(text.slice(offset,start)), <mark key={start}>{visibleText(text.slice(start,end))}</mark>);
   offset = end;

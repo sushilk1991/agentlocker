@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OwnerApi } from '../web/src/lib/api';
 import { canonical, visibleText } from '../web/src/lib/review';
+import { excerptStart } from '../web/src/lib/excerpt';
 import { canonical as serverCanonical } from '../src/security';
 
 afterEach(() => {vi.unstubAllGlobals();});
@@ -54,6 +55,17 @@ describe('owner browser client security', () => {
    expect(added).toMatch(/\\u\{?[0-9a-f]{4,5}\}?/);
   }
   expect((reviewDiff(encode('a\n'), encode('\u{E0041}a\n')) as {added: string}).added).toContain('\\u{e0041}');
+ });
+});
+
+describe('search excerpt trimming', () => {
+ it('opens a trimmed snippet at a word boundary, never mid-word or inside a surrogate pair', () => {
+  const text = 'Three teams asked for offline access during the launch interviews.', first = text.indexOf('launch');
+  expect(text.slice(excerptStart(text, first))).toBe('access during the launch interviews.');
+  expect(excerptStart('short launch', 6)).toBe(0);
+  const spaceless = '🌱'.repeat(20) + 'launch', start = excerptStart(spaceless, spaceless.indexOf('launch'));
+  expect(spaceless.slice(start)).not.toMatch(/^[\uDC00-\uDFFF]/);
+  expect(start).toBeLessThanOrEqual(spaceless.indexOf('launch'));
  });
 });
 
