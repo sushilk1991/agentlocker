@@ -23,8 +23,10 @@ export async function passages(data: Uint8Array, name: string, media: string) {
  }
  const chunks:string[]=[];
  const size=16*1024;
+ // D1's JSON bindings must never receive a split surrogate pair.
+ const boundary=(at:number)=>at<value.length && /[\uDC00-\uDFFF]/.test(value[at]) ? at-1 : at;
  for(let i=0;i<value.length;i+=size) {
-  const start=Math.max(0,i-256), end=i+size;
+  const start=boundary(Math.max(0,i-256)), end=boundary(i+size);
   chunks.push(value.slice(start,end).replace(/[\x01\x02]/g,' '));
  }
  return chunks;

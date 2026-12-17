@@ -5,7 +5,7 @@ import { actionResult, executeAction } from '../src/approvals';
 import { submitWrite, submitDelete, submitRestore } from '../src/file-actions';
 import { handleRequest } from '../src/index';
 import { highlight, searchTerms } from '../src/search';
-import { reindexFile } from '../src/search-index';
+import { passages, reindexFile } from '../src/search-index';
 import { bytes } from '../src/security';
 import { approve, key, setupAgent } from './approval-helpers';
 import { database } from './helpers';
@@ -13,6 +13,12 @@ import { database } from './helpers';
 describe('literal FTS terms and plain highlights',()=>{
  it.each(['', '  ', ':"*', 'a\0b', 'a'.repeat(129), 'x '.repeat(17)])('rejects malformed or excessive input %#',q=>{
   expect(()=>searchTerms(q)).toThrow('invalid query');
+ });
+ it('keeps Unicode characters intact at both edges of overlapping passages',async()=>{
+  const text=' '.repeat(16127)+'🌱'+' '.repeat(254)+'🌱';
+  const parts=await passages(bytes(text),'/notes.md','text/markdown');
+  expect(parts).toHaveLength(2);
+  for(const part of parts)expect(part).not.toMatch(/\p{Cs}/u);
  });
  it('quotes every token including operators, field selectors and unbalanced quotes',()=>{
   expect(searchTerms('path:"café* OR NOT -NEAR(foo,9)')).toBe('"path"* AND "café"* AND "OR"* AND "NOT"* AND "NEAR"* AND "foo"* AND "9"*');
