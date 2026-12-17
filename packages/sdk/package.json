@@ -17,7 +17,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "vitest run --root ../.. tests/sdk.test.ts"
+    "test": "cd ../.. && vitest run tests/sdk.test.ts"
   },
   "sideEffects": false
 }
