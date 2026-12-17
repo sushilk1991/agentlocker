@@ -20,9 +20,9 @@ const secondary = {
 };
 
 export default function Shell() {
- const {signOut, keysEnabled} = useSession(), overview = useOverview(), location = useLocation();
+ const {signOut} = useSession(), overview = useOverview(), location = useLocation();
  const [open, setOpen] = useState(false);
- const route = location.pathname.slice(1), subpage = secondary[route as keyof typeof secondary];
+ const route = location.pathname.split('/')[1], subpage = secondary[route as keyof typeof secondary];
  const title = subpage?.title ?? navigation.find(item => route === item.path)?.title ?? 'Files';
  const pending = overview.data?.pending_count ?? 0;
  const nav = <><Brand /><nav aria-label="Workspace">{navigation.map(({path, title, icon: Icon}) =>
@@ -42,7 +42,7 @@ export default function Shell() {
      {overview.stale && <p id="stale" role="status" className="warning">Activity is stale. Last refresh failed. Showing the last successful data.</p>}
      {overview.data?.warnings.map(warning => <p className="warning" key={warning}>{visibleText(warning)}</p>)}
     </div>
-    {(route === 'activity' || route === 'audit') && (keysEnabled || pending > 0) && <Button asChild variant="outline"><Link to="/approvals">Needs you · {pending}</Link></Button>}
+    {(route === 'activity' || route === 'audit') && pending > 0 && <Button asChild variant="outline"><Link to="/approvals">Needs you · {pending}</Link></Button>}
     {route === 'approvals' && <Link className="text-link" to="/audit">Audit log</Link>}
     <Suspense fallback={<Skeleton />}><Outlet context={{overview: overview.data, visible: overview.visible}} /></Suspense>
    </main>

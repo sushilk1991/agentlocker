@@ -1,7 +1,7 @@
 import { agentRules, share, shareState } from './access';
 import { staticAsset } from './web';
 import { handleMcp } from './mcp';
-import { ownerSession, setupOwner, listAgents, agentGrants, overview } from './owner';
+import { ownerSession, setupOwner, listAgents, agentGrants, agentFiles, overview } from './owner';
 import { patchSettings, readPolicy, readSettings, replacePolicy } from './owner-config';
 import { readAudit, exportAudit } from './audit-query';
 import { createAgent, issueToken, replaceGrants, revokeToken, setAgentStatus } from './agents';
@@ -99,6 +99,9 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
   } else if(owner && route==='/access' && request.method==='PUT') {
    query(url,[]);operation='access.share';
    response=json({request_id:c.requestId,...await share(c,await bodyJson(request),request.headers.get('idempotency-key')!)});
+  } else if(owner && /^\/agents\/[^/]+\/files$/.test(route) && request.method==='GET') {
+   query(url,['cursor']);operation='agent.files';
+   response=json({request_id:c.requestId,...await agentFiles(c,route.split('/')[2],url.searchParams.get('cursor'))});
   } else if(owner && /^\/agents\/[^/]+\/access$/.test(route) && request.method==='GET') {
    query(url,[]);operation='access.agent';
    response=json({request_id:c.requestId,...await agentRules(c,route.split('/')[2])});
@@ -121,7 +124,7 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
    query(url,[]);operation='agent.create';idempotencyKey(request.headers.get('idempotency-key')!);const input=await bodyJson(request,['name','description']);
    response=json({request_id:c.requestId,...await createAgent(c,input.name,input.description)},201);
   } else if(owner && /^\/agents\/[^/]+$/.test(route) && request.method==='PATCH') {
-   query(url,[]);operation='agent.status';idempotencyKey(request.headers.get('idempotency-key')!);const input=await bodyJson(request,['name','description','status']);
+   query(url,[]);operation='agent.status';idempotencyKey(request.headers.get('idempotency-key')!);const input=await bodyJson(request,['name','description','status','expected_version']);
    assert(Object.keys(input).length,'invalid_input');const id=route.split('/')[2];
    const a=await one(c,'SELECT status FROM agents WHERE id=?',id);assert(a,'not_found',404);
    await setAgentStatus(c,id,input.status??a.status,input);response=json({request_id:c.requestId,updated:true});

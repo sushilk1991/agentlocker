@@ -5,7 +5,7 @@ export async function staticAsset(request: Request, env: Env) {
  const url = new URL(request.url);
  // Only known app paths fall back to HTML. API, MCP, health and unknown routes
  // always remain Worker routes, including requests with browser Accept headers.
- const page = pages.has(url.pathname) || url.pathname.startsWith('/files/');
+ const page = pages.has(url.pathname) || /^\/agents\/[^/]+$/.test(url.pathname) || url.pathname.startsWith('/files/');
  if (!page && !url.pathname.startsWith('/assets/')) return null;
  const nonce = btoa(crypto.randomUUID());
  const headers = {
