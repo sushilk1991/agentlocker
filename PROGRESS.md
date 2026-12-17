@@ -217,3 +217,34 @@
 - Docs only. No application code, schema, tests, push or deployment changed. `git diff --check` passed.
 - Next chunks: migration 0005 plus `src/access.ts` and the call-site moves (DESIGN.md §9.15), the property and migration tests, the 403 contract update, the share API, and then the UI surfaces.
 - Open owner decisions are in DESIGN.md §10: token lifetime, reader dependencies, history default, and the product name.
+
+## Phase 0 and 1A implemented locally (18 Dec 2026)
+
+- CI uses Ubuntu 24.04, Node 22 and Chromium with system dependencies. `npm test` already runs all three owner browser files. CI also runs typecheck and the official MCP client.
+- Files opens first. Share edits a file or folder, shows inherited rights and expiry, and locks a file for every agent. Activity links to waiting reviews. Settings contains Safety and Keys (advanced). Existing routes remain. The reader puts byte details under View raw. Small text replacements show a comparison against the verified prior revision before the raw proposal.
+- Fresh lockers start with Keys off and no file review rules. Allowed writes create revisions and deletes leave tombstones. The folder switch adds delete and overwrite review. Every proxy send still needs approval. Turning Keys off hides the management links and queue, removes the two MCP tools from discovery, blocks the services, and invalidates waiting work.
+- All 14 integration points in DESIGN.md §9.15 use the uncached rules in `src/access.ts`. Blocks beat allows. A lock covers future agents. Checks precede existence, repeat after R2 reads, and guard publication in D1. Lists and search filter before pagination. Action discovery also requires read for file changes. A rejected immediate write cannot publish on retry after access returns.
+- The owner Share API accepts the camelCase `ShareRequest` from §9.9, including `expectedVersion`. Other settings endpoints keep snake_case. The legacy editor replaces only folder allows and named-key grants. A conflicting folder block returns 409. See [HTTP API](docs/http-api.md#share-a-file-or-folder).
+
+### Upgrade notes
+
+- Applied 0001 through 0005 successfully with `npx wrangler d1 migrations apply DB --local` using isolated persistence. Use a maintenance window for a future upgrade. Old code fails closed on schema 5. The archived `folder_grants_0004` table is a snapshot.
+- Migration 0005 preserves nonempty folder allows and expiry, skips zero-bit rows, adds root delete and replacement review for configured lockers, and enables Keys only when a stored key exists. It leaves tokens, audit history and file data intact.
+- One correction to §9.11 was necessary. The proposed revoked-agent trigger rejected pre-existing grants during backfill with `agent_revoked`. Install the trigger immediately after copying the rows. Revoked agents still have no access, and new grants to them still fail.
+
+### Verification on this branch
+
+- `npm run typecheck` and `npm run web:build` passed. The shell entry is 119.43 kB gzipped. The lazy comparison chunk is 0.43 kB. Regenerating `docs/mcp-tools.json` produced no diff.
+- `npm test` passed 462/462 in 26 files. Grouped by file, 111 tests ran in six unit files and 247 in 17 D1/R2 integration files. These 358 cases include 17 MCP service cases and 63 SDK/CLI cases. The other 104 are Chromium tests. An earlier local workerd reset on early request rejection was reproducible with chunked test uploads. The HTTP fixtures now supply the lengths of known string bodies. No production retry was added.
+- The randomized suite checks 200 worlds against a pure reference, including SQL list and commit decisions. The migration suite compares 8,370 decisions with schema 4. The full run measured p95 1.28 ms over 20 point checks with 1,000 rules and returned a full 100-file page. These are local Miniflare measurements. A second run with `ACCESS_SEED=20261218` passed 12/12 across `tests/access-property.test.ts` and `tests/access-migration.test.ts`.
+- `npm run test:clients` passed 63/63. `npm run test:mcp` passed four official-client groups. `npm run test:smoke -- --local` passed 16/16 and cleanup in an isolated fixture. No outbound send was approved.
+- `npm run test:browser` passed 104/104 separately (52 owner, 40 management, 12 shell). `npm test --workspace packages/sdk` passed 28/28 after fixing the workspace script to start from the project root for Vite's global setup.
+- `npm run screenshots` builds the web app and creates the [12 seeded PNGs](docs/screenshots/phase0/). Checked both widths and themes, corrected a clipped Share row, and recaptured. The capture flows measured zero unexpected layout shift and no page overflow. Regeneration on the final build was byte-identical. `git diff --check 775795e..HEAD` passed.
+- Lighthouse 12.8.2 measured 100 performance, 100 accessibility, 100 best practices and CLS 0 on both desktop and mobile for sign-in and seeded Files. Files used a disposable local form submission during navigation. The first keyboard-driven audit cut off LCP, so the scored run submitted the same form programmatically. There is no separate public landing page in this phase.
+
+### Scope and decisions
+
+- Search uses `q` over readable paths and text/Markdown in HTTP, MCP, SDK and CLI. Each request examines up to eight authorized candidates. Follow the cursor even for empty pages. Bodies gated by read review are skipped. No persistent text index or global command palette was added.
+- For text replacements up to 256 KiB combined, review shows one contiguous changed section. Larger and binary proposals keep the complete raw review. The digest and full-content checks remain mandatory.
+- §9.5 and §9.14 cases 27–29 explicitly reserve moves for later. HTTP move and rename calls fail closed and MCP exposes neither. Regression coverage verifies that paths, blocks and locks stay intact. Positive move semantics, propagation of exact rules and multi-file atomicity remain future work.
+- §10 remains open. Token lifetime, reader dependencies, retention and the product name are unchanged. No remote migration, deployment, package publication, push or hosted CI run. The combined build invokes Wrangler deploy even for a dry run, so verification used Vite and the locally bundled Worker instead.
