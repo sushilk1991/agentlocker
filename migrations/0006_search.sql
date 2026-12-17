@@ -16,6 +16,7 @@ INSERT INTO search_documents(file_id,revision)
 INSERT INTO file_fts(rowid,path,body)
  SELECT d.id*1024,f.path,'' FROM search_documents d JOIN files f ON f.id=d.file_id;
 
+CREATE INDEX files_recent ON files(modified_at DESC,path) WHERE deleted_at IS NULL;
 CREATE INDEX actions_agent_writes ON actions(agent_id,target,target_revision)
  WHERE operation='file.write' AND status='succeeded';
 CREATE INDEX actions_path_writes ON actions(target,updated_at)

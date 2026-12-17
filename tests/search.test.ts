@@ -62,6 +62,18 @@ describe('published index and live permissions',()=>{
   expect(await data(await search('kiwifruit'))).toEqual({files:[],cursor:null});
  });
 
+ it('pages the owner’s recent files without reading text and requires agent queries',async()=>{
+  await write('/mine/a.md','alpha');await write('/mine/b.md','beta');await write('/mine/c.txt','later');
+  const base='/api/v1/files/search';
+  expect((await http(base)).status).toBe(400);
+  const filtered='/api/v1/owner/files/search?type=md&limit=1';
+  const first=await data(await http(filtered,true));
+  expect(first.files[0]).not.toHaveProperty('snippet');
+  const next=await data(await http(filtered+'&cursor='+encodeURIComponent(first.cursor),true));
+  expect(next.cursor).toBeNull();
+  expect([...first.files,...next.files].map(file=>file.path).sort()).toEqual(['/mine/a.md','/mine/b.md']);
+ });
+
  it('indexes a late UTF-8 passage once and treats hostile search syntax as data',async()=>{
   await write('/mine/data.json',('notes '.repeat(47000))+'photograph','application/json');
   for(const term of ['notes','photograph','"photograph','photo*'])expect((await data(await search(term))).files).toHaveLength(1);

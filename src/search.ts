@@ -67,7 +67,6 @@ export async function searchFiles(c:Context,prefix:string,limit:number,cursor:st
  const clauses=['f.deleted_at IS NULL','r.uploaded=1','substr(f.path,1,length(?))=?'];
  const args:(string|number)[]=[prefix,prefix];
  if(match){clauses.push('file_fts MATCH ?');args.push(match);}
- else clauses.push(`file_fts.rowid%${slots}=0`);
  if(!owner) {
   clauses.push(accessPredicate('read','q.agent','f.path'),
    `(file_fts.rowid%${slots}=0 OR NOT EXISTS(SELECT 1 FROM approval_rules p WHERE p.operation='file.read'
@@ -97,7 +96,8 @@ export async function searchFiles(c:Context,prefix:string,limit:number,cursor:st
  // Corpus-wide BM25 would let hidden files influence visible ordering.
  // Materialize only readable hits, rank path hits first, then newest files.
  // Rejoin just this page for snippets, all in one D1 snapshot.
- const rows=await all(c,`WITH q(agent) AS (SELECT ?), hits AS MATERIALIZED (
+ // The empty owner palette can use files_recent and skip the text index.
+ const page=match ? `hits AS MATERIALIZED (
    SELECT f.id,f.path,f.modified_at,min(file_fts.rowid) AS part
    FROM file_fts JOIN search_documents d ON d.id=file_fts.rowid/${slots}
    JOIN files f ON f.id=d.file_id AND f.current_revision_id=d.revision
@@ -107,7 +107,13 @@ export async function searchFiles(c:Context,prefix:string,limit:number,cursor:st
    SELECT *, (part%${slots}!=0) AS priority FROM hits
    WHERE ((part%${slots}!=0),-modified_at,path)>(?, ?, ?)
    ORDER BY priority,modified_at DESC,path LIMIT ?
-  )
+  )` : `page AS MATERIALIZED (
+   SELECT f.id,f.path,f.modified_at,0 AS priority
+   FROM files f JOIN file_revisions r ON r.id=f.current_revision_id
+   WHERE ${clauses.join(' AND ')} AND (0,-f.modified_at,f.path)>(?, ?, ?)
+   ORDER BY f.modified_at DESC,f.path LIMIT ?
+  )`;
+ const rows=await all(c,`WITH q(agent) AS (SELECT ?), ${page}
   SELECT f.*,r.length,r.hash,r.media_type,r.agent_id,r.token_id,r.author_kind,page.priority
    ${owner?ownerFileFlags:''}
    ${match?",substr(snippet(file_fts,-1,char(1),char(2),'…',20),1,768) AS sample":''}
