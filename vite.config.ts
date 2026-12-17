@@ -6,7 +6,12 @@ import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   root: 'web',
-  resolve: { alias: { '@': fileURLToPath(new URL('./web/src', import.meta.url)) } },
+  resolve: { alias: {
+    '@': fileURLToPath(new URL('./web/src', import.meta.url)),
+    // rehype-katex must build syntax nodes without assigning innerHTML to
+    // a template (which checks inline styles against the document CSP).
+    'hast-util-from-html-isomorphic': fileURLToPath(import.meta.resolve('hast-util-from-html-isomorphic')),
+  } },
   publicDir: false,
   plugins: [react(), tailwindcss(), {
     name: 'local-pdf-resources',
