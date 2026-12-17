@@ -67,7 +67,7 @@ describe('Drive migration from schema 4', () => {
     }
    }
   }
- });
+ }, 120_000);
 
  it('preserves earlier policies, opts existing lockers into both safeguards and keeps stored keys enabled', async () => {
   await setup();

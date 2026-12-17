@@ -44,14 +44,29 @@ function generate(random: () => number) {
  return {now, agents, tokens, rules, files: [...files], folders: [...folders]};
 }
 
+// Miniflare crosses the process boundary for prepare and bind, even with db.batch.
+// Reuse statements for identical inputs. D1 still evaluates each one against the current world.
+function reuseStatements<Args extends (string | boolean)[]>(prepare: (...args: Args) => D1PreparedStatement) {
+ const statements = new Map<string, D1PreparedStatement>();
+ return (...args: Args) => {
+  const key = JSON.stringify(args);
+  let statement = statements.get(key);
+  if (!statement) {
+   statement = prepare(...args);
+   statements.set(key, statement);
+  }
+  return statement;
+ };
+}
+
 describe('D1 access model', () => {
  let f: Awaited<ReturnType<typeof database>>;
  beforeAll(async () => { f = await database(); });
  afterAll(async () => { await f?.runtime.dispose(); });
  const context = (id: string) => f.context({kind: 'agent', agentId: id, tokenId: 't' + id, name: id});
 
+ const sql = reuseStatements((s: string) => f.db.prepare(s));
  function load(w: World & {files: string[]}) {
-  const sql = (s: string) => f.db.prepare(s);
   return [
    ...['actions', 'access_rules', 'agent_tokens', 'agents', 'file_revisions', 'files'].map(table => sql('DELETE FROM ' + table)),
    ...w.agents.map(a => sql('INSERT INTO agents(id,name,status,created_at) VALUES(?,?,?,0)').bind(a.id, a.id, a.status)),
@@ -69,6 +84,8 @@ describe('D1 access model', () => {
  it(`agrees with the reference for 200 worlds, including list and commit SQL (ACCESS_SEED=${seed})`, async () => {
   const random = mulberry32(seed);
   const seen = new Set<string>();
+  const point = reuseStatements((agentId: string, target: string, list: boolean) =>
+   decisionStatement(context(agentId), target, list));
   const list = f.db.prepare(`WITH q(agent) AS (SELECT id FROM agents)
    SELECT q.agent, p.value AS prefix, f.path FROM q CROSS JOIN json_each(?) p CROSS JOIN files f
    WHERE substr(f.path,1,length(p.value))=p.value AND ${accessPredicate('read','q.agent','f.path')}`);
@@ -87,7 +104,7 @@ describe('D1 access model', () => {
    ]);
    // Batch exactly the production point queries to avoid one IPC round trip per path.
    const rows = await f.db.batch<Record<string, string | number>>([
-    ...setup, ...cases.map(({t, target, list}) => decisionStatement(context(t.agentId), target, list)),
+    ...setup, ...cases.map(({t, target, list}) => point(t.agentId, target, list)),
     listable.bind(JSON.stringify(w.folders)), list.bind(JSON.stringify(w.folders)), guard,
    ]);
    for (const [j, {t, target, list}] of cases.entries()) {
@@ -126,7 +143,7 @@ describe('D1 access model', () => {
    }
   }
   expect(seen).toEqual(new Set(['allow', 'blocked', 'locked', 'no_grant', 'agent_disabled', 'credential_revoked']));
- }, 20000);
+ }, 120_000);
 
  const allow = (resource: string, perm: 'read' | 'write' = 'read'): Rule => ({
   agentId: 'A', resource, effect: 'allow', read: perm === 'read', write: perm === 'write', delete: false, expiresAt: null,

@@ -257,3 +257,10 @@
 - Strengthened the randomized suite. It now compares `listPredicate` and `visibleGrants` with the reference. Dropping the deny check from either one fails.
 - Open for the owner: a locked or blocked existing file returns 403 where a missing name returns 404. The Keys switch invalidates all waiting work without a confirmation. An agent cannot recreate a deleted path. The property seed is fixed.
 - Checks: `npm run typecheck` passed. `npm test` passed 467/467 in 26 files. `npm run test:mcp` passed 4 groups. `npm run test:browser` passed 108/108. `git diff --check` passed. No push or deployment.
+
+## Phase 0 access test timing (18 Dec 2026)
+
+- The 200-world test exceeded its 20 s limit on GitHub Actions. With the default seed, 20,304 point queries used only 2,193 distinct inputs. The fixture now reuses prepared statements and runs every query against each world's current D1 data. All assertions are unchanged.
+- Only the 200-world test and the 8,370-decision migration test get 120 s timeouts. The global 15 s test timeout and serial file execution are unchanged.
+- On macOS with Node 22.24.0, the median of three isolated property runs fell from 13.174 s to 3.609 s. Both access files also passed 12/12 with `ACCESS_SEED=20261218`.
+- `npm run typecheck`, direct typechecking of both test files and `git diff --check` passed. `npm test` passed 467/467 in 26 files, including the property test in 3.508 s. `npm run test:mcp` passed 4/4 groups. `npm run test:browser` passed 108/108 separately. No push, deployment or hosted CI rerun.

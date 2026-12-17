@@ -918,7 +918,8 @@ failure prints its seed.
 - **Every (agent, target, perm):** `verdict(decide())` equals `referenceDecide`.
 - **Every (agent, folder prefix):** the SQL list filter equals the reference filter.
 - **The commit guard:** `accessPredicate` on `actions` rows equals the reference.
-- **Runtime budget:** 20 s at most. Use `db.batch` for queries.
+- **Runtime budget:** Keep the 200 worlds under 20 s locally with `db.batch`. This test and
+  the 8,370-decision migration test each have a 120 s timeout for slower CI runners.
 
 **`tests/access-migration.test.ts`:** Load random `folder_grants` on schema 4, apply 0005, and
 require that the new decision equals the legacy union-of-folder-grants decision for every corpus
