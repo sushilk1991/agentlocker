@@ -19,7 +19,7 @@ const mutationFlags = ['idempotency-key'];
 const pageFlags = ['cursor','limit'];
 const booleans = new Set(['json','help','force','wait','no-wait']);
 const allFlags = [...new Set([...common, ...waitFlags, ...mutationFlags, ...pageFlags,
- 'url','query','label','output','force','revision','type','secret','method','header','body-file','name','description','status',
+ 'url','query','agent','change','prefix','from','to','label','output','force','revision','type','secret','method','header','body-file','name','description','status',
  'expires-in','file','state','offset','review','digest','reason','filter','format'])];
 function invalid(message: string): never { throw new AgentLockerError('invalid_arguments', 0, message); }
 function number(value: unknown, fallback?: number) {
@@ -97,6 +97,18 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     value = {configured:true, config:configPath, url:http.base_url, identity, credential:'Set AGENTLOCKER_TOKEN in your environment. It was not saved.'}; break;
    }
    case 'whoami': allowed('url'); arity(0); value = await sdk.identity(call); break;
+   case 'search': {
+    allowed('url','prefix','agent','type','change','from','to',...pageFlags,...mutationFlags,...waitFlags); arity(1);
+    const change = flags.change;
+    if (change !== undefined && change !== 'created' && change !== 'edited') invalid('Choose --change created or edited.');
+    value = await wait(await sdk.search(args[0], {...page(), change,
+     prefix: flags.prefix === undefined ? undefined : required('prefix'),
+     agent: flags.agent === undefined ? undefined : required('agent'),
+     type: flags.type === undefined ? undefined : required('type'),
+     from: flags.from === undefined ? undefined : number(flags.from),
+     to: flags.to === undefined ? undefined : number(flags.to),
+    }, read())); break;
+   }
    case 'files list': allowed('url','query', ...pageFlags, ...mutationFlags, ...waitFlags); arity(1); value = await wait(await sdk.files.list(args[0], {...page(),q:flags.query===undefined?undefined:required('query')}, read())); break;
    case 'files get': {
     allowed('url','output','force', ...mutationFlags, ...waitFlags); arity(1); required('output');
