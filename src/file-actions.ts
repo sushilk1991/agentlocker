@@ -94,7 +94,8 @@ async function submit(c: Context, base: FileInput, key: string, data?: Uint8Arra
  const input: FileInput = {...base, ...(f ? {file_id:f.id} : {}), ...(revision ? {revision} : {}), previous_hash: f?.hash, previous_length: f?.length};
  const digest = await sha(canonical({input, config_version: s.config_version, agent_id: c.actor.agentId ?? null, token_id: c.actor.tokenId ?? null}));
  const encrypted = await seal(c.env, 'action.input', id, 1, canonical(input));
- const gated = c.actor.kind !== 'owner' && (base.operation === 'file.delete' || base.expected_revision !== null || await requiresReview(c, base.operation, base.path));
+ const gated = await requiresReview(c, base.operation, base.path) ||
+  (base.operation === 'file.write' && base.expected_revision !== null && await requiresReview(c, 'file.replace', base.path));
  const approval = gated ? opaqueId() : null;
  const reservation = revision ? [
   statement(c, `INSERT OR IGNORE INTO files(id,path,created_at,modified_at) VALUES(?,?,${NOW},${NOW})`, opaqueId(), input.path),

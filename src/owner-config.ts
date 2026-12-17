@@ -6,10 +6,10 @@ import { changedOne, storageError } from './file-transaction';
 import { canonical, path, sha } from './security';
 import { all, assert, Context, LockerError, NOW, one, opaqueId, settings, statement } from './types';
 
-const mandatory = ['file.delete','file.replace','proxy.request'];
-const operations = ['file.read','file.write','files.list','secrets.list'];
+const mandatory = ['proxy.request'];
+const operations = ['file.read','file.write','file.delete','file.replace','files.list','secrets.list'];
 interface Rule {operation: string; prefix?: string | null; secret_id?: string | null}
-interface SettingsPatch {approval_ttl?: number; quota_bytes?: number; retention_ms?: number; maintenance?: boolean}
+interface SettingsPatch {approval_ttl?: number; quota_bytes?: number; retention_ms?: number; maintenance?: boolean; keys_enabled?: boolean}
 
 export async function readPolicy(c: Context) {
  requireOwner(c);
@@ -22,7 +22,7 @@ export async function readSettings(c: Context) {
  const s=await settings(c);
  await audit(c,'settings.read','/','allow','read');
  return {version:s.config_version,approval_ttl:s.approval_ttl,quota_bytes:s.quota_bytes,retention_ms:s.retention_ms,
-  maintenance:!!s.maintenance,public_origin:c.env.PUBLIC_ORIGIN,created_at:s.created_at,updated_at:s.updated_at};
+  keys_enabled:!!s.keys_enabled,maintenance:!!s.maintenance,public_origin:c.env.PUBLIC_ORIGIN,created_at:s.created_at,updated_at:s.updated_at};
 }
 
 // Config changes, invalidation, the retry receipt, and audit commit together.
@@ -83,10 +83,11 @@ export async function replacePolicy(c: Context,expectedVersion: number,rules: Ru
 export async function patchSettings(c: Context,expectedVersion: number,input: SettingsPatch,key: string) {
  requireOwner(c);
  assert(input&&typeof input==='object'&&!Array.isArray(input)&&Object.keys(input).length>0&&
-  Object.keys(input).every(k=>['approval_ttl','quota_bytes','retention_ms','maintenance'].includes(k)),'invalid_settings');
+  Object.keys(input).every(k=>['approval_ttl','quota_bytes','retention_ms','maintenance','keys_enabled'].includes(k)),'invalid_settings');
  if('approval_ttl' in input)assert(Number.isSafeInteger(input.approval_ttl)&&input.approval_ttl!>=60000&&input.approval_ttl!<=3600000,'invalid_approval_expiry');
  if('quota_bytes' in input)assert(Number.isSafeInteger(input.quota_bytes)&&input.quota_bytes!>0,'invalid_quota');
  if('retention_ms' in input)assert(Number.isSafeInteger(input.retention_ms)&&input.retention_ms!>=7*DAY,'invalid_retention');
+ if('keys_enabled' in input)assert(typeof input.keys_enabled==='boolean','invalid_settings');
  if('maintenance' in input)assert(typeof input.maintenance==='boolean','invalid_maintenance');
  return change(c,'settings',expectedVersion,input,key,()=>[
   statement(c,`UPDATE settings SET ${Object.keys(input).map(k=>`${k}=?`).join(',')} WHERE id=1`,

@@ -3,7 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { audit } from './audit';
 import { callTool, toolDefinitions } from './mcp-tools';
-import { Context } from './types';
+import { Context, settings } from './types';
 
 // A fresh transport per request. Neither a session ID nor memory grants access.
 export async function handleMcp(c: Context, request: Request) {
@@ -16,7 +16,7 @@ export async function handleMcp(c: Context, request: Request) {
  const transport=new WebStandardStreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true,maxRequestBodySize:7*1024*1024});
  server.setRequestHandler(ListToolsRequestSchema,async()=> {
   await audit(c,'mcp.tools.list','/mcp','allow','listed');
-  return {tools:toolDefinitions()};
+  return {tools:toolDefinitions(!!(await settings(c)).keys_enabled)};
  });
  server.setRequestHandler(CallToolRequestSchema,async(request,extra)=>callTool(c,request.params.name,request.params.arguments,extra.signal));
  try {

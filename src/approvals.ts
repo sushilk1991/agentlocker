@@ -94,7 +94,8 @@ export async function listApprovals(c: Context,state='pending',limit=50,after=0)
  assert(Number.isSafeInteger(after)&&after>=0,'invalid_cursor');
  const rows=await all(c,`SELECT p.id AS approval_id,p.state AS approval_state,a.id,a.operation,a.target,a.digest,a.status,a.created_at,a.expires_at,g.name AS agent_name,t.label AS token_label
   FROM approvals p JOIN actions a ON a.id=p.action_id LEFT JOIN agents g ON g.id=a.agent_id LEFT JOIN agent_tokens t ON t.id=a.token_id
-  WHERE (?='all' OR p.state=?) ORDER BY a.created_at,a.id LIMIT ? OFFSET ?`,state,state,limit,after);
+  WHERE (?='all' OR p.state=?) AND (a.operation NOT IN ('secrets.list','proxy.request') OR (SELECT keys_enabled FROM settings WHERE id=1)=1)
+  ORDER BY a.created_at,a.id LIMIT ? OFFSET ?`,state,state,limit,after);
  await audit(c,'approvals.list','/','allow','listed'); return {approvals:rows};
 }
 async function approvalAction(c: Context,id: string) {

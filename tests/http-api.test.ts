@@ -104,7 +104,7 @@ describe('owner policy and settings routes',()=>{
   const review=await read('approvals/'+ready.approval_id,true);
   // Leave one approved action unclaimed, rather than dispatching through HTTP.
   await decideApproval(f.context(),ready.approval_id,review.digest,'approve');
-  const current=await policy();expect(current.mandatory).toEqual(['file.delete','file.replace','proxy.request']);
+  const current=await policy();expect(current.mandatory).toEqual(['proxy.request']);
   const rules=[{operation:'file.read',prefix:'/mine/'},{operation:'secrets.list',secret_id:agent.secret!.id}];
   const idempotency=key(),body={expected_version:current.version,rules};
   const changed=await request('policy',true,'PUT',body,{'idempotency-key':idempotency});expect(changed.status).toBe(200);
@@ -118,7 +118,7 @@ describe('owner policy and settings routes',()=>{
   expect((await request('policy',true,'PUT',body,{'idempotency-key':idempotency})).status).toBe(200);
   expect((await request('policy',true,'PUT',{...body,rules:[]},{'idempotency-key':idempotency})).status).toBe(409);
   expect((await request('policy',true,'PUT',body)).status).toBe(409);
-  for(const rules of [[{operation:'file.delete'}],[{operation:'proxy.request',approval:false}],[{operation:'file.read',prefix:'/mine',secret_id:null}],
+  for(const rules of [[{operation:'file.delete',prefix:'/bad'}],[{operation:'proxy.request',approval:false}],[{operation:'file.read',prefix:'/mine',secret_id:null}],
    [{operation:'secrets.list',secret_id:'missing'}],[{operation:'file.read',prefix:'/mine/'},{operation:'file.read',prefix:'/mine/'}]]) {
    expect((await request('policy',true,'PUT',{expected_version:updated.version,rules})).status).toBe(400);
   }
@@ -132,9 +132,14 @@ describe('owner policy and settings routes',()=>{
   const decision=await request('approvals/'+gatedAction.approval_id+'/decision',true,'POST',{digest:gatedReview.digest,decision:'approve'});
   expect(decision.status).toBe(200);expect((await terminal(gatedAction.id)).status).toBe('succeeded');
   expect((await read('actions/'+gatedAction.id+'/result')).secrets).toHaveLength(1);
-  // Removing all additional rules leaves the built-in send/delete gates in place.
+  // Removing all additional rules leaves only the built-in send gate in place.
   expect((await request('policy',true,'PUT',{expected_version:updated.version,rules:[]})).status).toBe(200);
   expect((await send()).status).toBe('pending');expect(sends).toBe(before);
+  const immediate=await upload('/mine/free-delete');
+  const removed=await request('files/content?path=/mine/free-delete',false,'DELETE',undefined,{'if-match':`"${immediate.result_revision}"`,'idempotency-key':key()});
+  expect((await removed.json<any>()).status).toBe('succeeded');
+  const destructive=['file.delete','file.replace'].map(operation=>({operation,prefix:'/mine/'}));
+  expect((await request('policy',true,'PUT',{expected_version:(await policy()).version,rules:destructive})).status).toBe(200);
   const created=await upload('/mine/mandatory-delete');
   const deletion=await request('files/content?path=/mine/mandatory-delete',false,'DELETE',undefined,{'if-match':`"${created.result_revision}"`,'idempotency-key':key()});
   expect((await deletion.json<any>()).status).toBe('pending');

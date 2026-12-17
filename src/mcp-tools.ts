@@ -56,14 +56,14 @@ export const mcpTools: Tool[] = [
    try {const {data,r}=await readFile(c,p,LIMITS.inline); return fileContent(data,r);}
    catch(error) {if(error instanceof LockerError && error.code==='too_large')inlineError('/api/v1/files/content?path='+encodeURIComponent(p));throw error;}
   }},
- {name:'locker_file_write', description:'Create or replace one file within your write grants. Replacement requires owner approval. Content and the expected revision are fixed when submitted. Pending does not mean written. Supply exactly one of text or base64 and exactly one of create_only:true or expected_revision. Inline content is limited to 1 MiB; use PUT /api/v1/files/content above it.',
+ {name:'locker_file_write', description:'Create or replace one file within your write grants. An owner rule can require approval for creates or replacements. Content and the expected revision are fixed when submitted. Pending does not mean written. Supply exactly one of text or base64 and exactly one of create_only:true or expected_revision. Inline content is limited to 1 MiB; use PUT /api/v1/files/content above it.',
   schema:z.object({path:exactPath, ...content(LIMITS.inline), media_type:z.string().min(1).max(255), expected_revision:id.optional(), create_only:z.literal(true).optional(), idempotency_key:key, wait_seconds:wait}).strict(),
   annotations:annotations(false,true), mutating:true, async run(c,a,signal) {
    assert((a.expected_revision!==undefined)!==(a.create_only===true),'revision_precondition_required');
    const p=path(a.path), data=decode(a,true,'PUT /api/v1/files/content?path='+encodeURIComponent(p));
    return waitFor(c,await submitWrite(c,p,data,a.media_type,a.expected_revision??null,a.idempotency_key),a.wait_seconds,signal);
   }},
- {name:'locker_file_delete', description:'Request deletion of one exact file revision. You need a delete grant and owner approval. No wildcard or recursive delete is supported. Poll the returned action ID.',
+ {name:'locker_file_delete', description:'Request deletion of one exact file revision. You need delete permission. An owner rule can require approval. No wildcard or recursive delete is supported. Poll the returned action ID.',
   schema:z.object({path:exactPath, expected_revision:id, idempotency_key:key, wait_seconds:wait}).strict(),
   annotations:annotations(false,true), mutating:true, async run(c,a,signal) {
    return waitFor(c,await submitDelete(c,path(a.path),a.expected_revision,a.idempotency_key),a.wait_seconds,signal);
@@ -95,8 +95,8 @@ export const mcpTools: Tool[] = [
   }},
 ];
 
-export function toolDefinitions() {
- return mcpTools.map(({name,description,schema,annotations}) => {
+export function toolDefinitions(keysEnabled=true) {
+ return mcpTools.filter(t=>keysEnabled || !['locker_proxy_request','locker_secrets_list'].includes(t.name)).map(({name,description,schema,annotations}) => {
   const inputSchema=toJsonSchemaCompat(schema) as {type:'object';[key:string]:unknown};
   if(name==='locker_file_write')inputSchema.allOf=[{oneOf:[{required:['text']},{required:['base64']}]},{oneOf:[{required:['expected_revision']},{required:['create_only']}]}];
   if(name==='locker_proxy_request')inputSchema.not={required:['body_text','body_base64']};

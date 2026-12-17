@@ -1,3 +1,4 @@
+import { askEverywhere } from './helpers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer } from 'node:net';
 import { execFile } from 'node:child_process';
@@ -55,7 +56,7 @@ describe('published client flows against the bundled Worker over HTTP',()=>{
   dir=await mkdtemp(join(tmpdir(),'agentlocker-clients-'));origin='http://127.0.0.1:'+await port();
   await exec('npm',['run','clients:build'],{timeout:30000});
   f=await database(true,true,async request=>{outbound.push({auth:request.headers.get('authorization'),body:await request.text()});return new RuntimeResponse('echo '+CANARY,{status:503,headers:{'x-echo':CANARY,'set-cookie':CANARY}});},origin);
-  await f.runtime.ready;agent=await setupAgent(f);other=await setupAgent(f,false);
+  await f.runtime.ready;agent=await setupAgent(f);await askEverywhere(f.db);other=await setupAgent(f,false);
   // Use a disjoint namespace for the second identity.
   await f.db.prepare("UPDATE folder_grants SET prefix='/other/' WHERE agent_id=?").bind(other.a.id).run();
   sdk=new AgentLocker({base_url:origin,token:agent.t.token});owner=new HttpClient({base_url:origin,token:f.env.OWNER_TOKEN});

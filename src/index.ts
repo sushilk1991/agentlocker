@@ -99,7 +99,7 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
   } else if(owner && route==='/settings' && request.method==='GET') {
    query(url,[]);operation='settings.read';response=json({request_id:c.requestId,...await readSettings(c)});
   } else if(owner && route==='/settings' && request.method==='PATCH') {
-   query(url,[]);operation='settings.update';const {expected_version,...input}=await bodyJson(request,['expected_version','approval_ttl','quota_bytes','retention_ms','maintenance']);
+   query(url,[]);operation='settings.update';const {expected_version,...input}=await bodyJson(request,['expected_version','approval_ttl','quota_bytes','retention_ms','maintenance','keys_enabled']);
    response=json({request_id:c.requestId,...await patchSettings(c,expected_version,input,request.headers.get('idempotency-key')!)});
   } else if(owner && route==='/overview' && request.method==='GET') {
    query(url,['cursor','pending_version']);operation='owner.overview';

@@ -76,6 +76,8 @@ try {
   return owner(`approvals/${action.approval_id}/decision`,'POST',{digest:review.digest,decision});
  }
  await owner('setup','POST',{approval_ttl:60000,quota_bytes:1024**3,retention_ms:7*86400000});
+ const settings=await owner('settings','PATCH',{expected_version:(await owner('settings')).version,keys_enabled:true});
+ await owner('policy','PUT',{expected_version:settings.version,rules:['file.delete','file.replace'].map(operation=>({operation,prefix:'/'}))});
  const secret=await owner('secrets','POST',{name:'provider',value:CANARY,hosts:['api.example.com'],injection_header:'Authorization',scheme:'bearer'});
  const first=await agent('First','/mine/',secret.id),second=await agent('Second','/other/');
  for(const token of [undefined,'invalid',r.owner])await assert.rejects(()=>connect(token),{code:401});

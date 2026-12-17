@@ -1,3 +1,4 @@
+import { askEverywhere } from './helpers';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { actionResult, batchDecision, decideApproval, executeAction, getAction, reviewApproval, sweepActions } from '../src/approvals';
 import { submitDelete, submitWrite } from '../src/file-actions';
@@ -22,7 +23,7 @@ async function expire(id:string) {
 }
 
 describe('durable exact approvals and execution with real D1/R2',()=>{
- beforeAll(async()=>{f=await database();});
+ beforeAll(async()=>{f=await database(); await askEverywhere(f.db);});
  afterAll(async()=>{await f?.runtime.dispose();});
  it('requires an exact digest and separates approval from execution and polling',async()=>{
   const {c}=await setupAgent(f,false),p='/mine/'+key(), first=await writeFile(f,p);

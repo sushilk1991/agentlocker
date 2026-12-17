@@ -1,11 +1,12 @@
 import { Env } from './types';
 
-const pages = new Set(['/', '/approvals', '/agents', '/files', '/secrets', '/policy', '/audit', '/settings']);
+const pages = new Set(['/', '/activity', '/approvals', '/agents', '/files', '/secrets', '/policy', '/audit', '/settings']);
 export async function staticAsset(request: Request, env: Env) {
  const url = new URL(request.url);
  // Only known app paths fall back to HTML. API, MCP, health and unknown routes
  // always remain Worker routes, including requests with browser Accept headers.
- if (!pages.has(url.pathname) && !url.pathname.startsWith('/assets/')) return null;
+ const page = pages.has(url.pathname) || url.pathname.startsWith('/files/');
+ if (!page && !url.pathname.startsWith('/assets/')) return null;
  const nonce = btoa(crypto.randomUUID());
  const headers = {
   'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
@@ -14,7 +15,7 @@ export async function staticAsset(request: Request, env: Env) {
  if (url.origin !== env.PUBLIC_ORIGIN) return new Response('Unexpected origin', {status: 403, headers});
  if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method not allowed', {status: 405, headers: {...headers, allow: 'GET, HEAD'}});
  if (!env.ASSETS) return new Response('Web assets unavailable', {status: 503, headers});
- const target = new URL(pages.has(url.pathname) ? '/index.html' : url.pathname, url.origin);
+ const target = new URL(page ? '/index.html' : url.pathname, url.origin);
  const response = await env.ASSETS.fetch(new Request(target, {method: request.method}));
  const isHtml = response.headers.get('content-type')?.includes('text/html');
  const body = isHtml && request.method !== 'HEAD'

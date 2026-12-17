@@ -20,7 +20,7 @@ export async function rate(c: Context,identity: string,cls: string,max: number) 
 export async function grants(c: Context) {
  await active(c);
  return {folders:await all(c,`SELECT prefix,read,write,"delete",expires_at FROM folder_grants WHERE agent_id=? AND (expires_at IS NULL OR expires_at>${NOW})`,c.actor.agentId),
- secrets:await all(c,`SELECT s.id,s.name,g.read,g.expires_at FROM secret_grants g JOIN secrets s ON s.id=g.secret_id WHERE g.agent_id=? AND s.enabled=1 AND (g.expires_at IS NULL OR g.expires_at>${NOW})`,c.actor.agentId)};
+ secrets:await all(c,`SELECT s.id,s.name,g.read,g.expires_at FROM secret_grants g JOIN secrets s ON s.id=g.secret_id WHERE (SELECT keys_enabled FROM settings WHERE id=1)=1 AND g.agent_id=? AND s.enabled=1 AND (g.expires_at IS NULL OR g.expires_at>${NOW})`,c.actor.agentId)};
 }
 export async function identity(c: Context) {
  assert(c.actor.kind==='agent','forbidden',403);
@@ -37,14 +37,17 @@ export async function folderAllowed(c: Context,target: string,permission: 'read'
  return gs.some(g=>matches(g.prefix,target));
 }
 export async function requireFolder(c: Context,target: string,permission: 'read'|'write'|'delete') { assert(await folderAllowed(c,target,permission),'not_found_or_not_allowed',404); }
+export async function requireKeys(c: Context) {
+ assert((await settings(c)).keys_enabled,'feature_disabled',404);
+}
 export async function requireSecret(c: Context,name: string) {
- await active(c);
+ await active(c); await requireKeys(c);
  const secret=await one(c,`SELECT * FROM secrets s WHERE name=? AND enabled=1 ${c.actor.kind==='owner'?'':`AND EXISTS(SELECT 1 FROM secret_grants g WHERE g.secret_id=s.id AND g.agent_id=? AND (g.expires_at IS NULL OR g.expires_at>${NOW}))`}`,name,...(c.actor.kind==='owner'?[]:[c.actor.agentId]));
  assert(secret,'not_found_or_not_allowed',404);return secret;
 }
 export async function requiresReview(c: Context,operation: string,target: string,secretId?: string) {
  if(c.actor.kind==='owner')return false;
- if(operation==='file.delete'||operation==='proxy.request')return true;
+ if(operation==='proxy.request')return true;
  const rules=await all(c,'SELECT * FROM approval_rules WHERE operation=?',operation);
  return rules.some(r=>(!r.prefix||matches(r.prefix,target))&&(!r.secret_id||r.secret_id===secretId));
 }
@@ -66,6 +69,6 @@ export function requireOwner(c: Context) {assert(c.actor.kind==='owner','forbidd
 export async function checkSchema(c: Context) {
  let version: Row|null;
  try {version=await one(c,'SELECT version FROM schema_version');} catch {assert(false,'schema_unavailable',503);}
- assert(version?.version===4,'schema_unavailable',503);
+ assert(version?.version===5,'schema_unavailable',503);
 }
 export async function ready(c: Context) {await checkSchema(c);const s=await settings(c);assert(s.setup_complete,'setup_required',503);assert(!s.maintenance,'maintenance',503);return s;}

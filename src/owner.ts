@@ -9,9 +9,9 @@ import { all, assert, Context, LockerError, NOW, one, statement } from './types'
 const defaults = {approval_ttl:900000, quota_bytes:1073741824, retention_ms:604800000};
 export async function ownerSession(c: Context) {
  requireOwner(c); await checkSchema(c);
- const s = await one(c,'SELECT setup_complete,approval_ttl,quota_bytes,retention_ms,maintenance FROM settings WHERE id=1');
+ const s = await one(c,'SELECT setup_complete,approval_ttl,quota_bytes,retention_ms,maintenance,keys_enabled FROM settings WHERE id=1');
  await audit(c,'owner.session','/','allow','signed_in');
- return {...defaults,...s,setup_complete:!!s?.setup_complete,public_origin:c.env.PUBLIC_ORIGIN};
+ return {...defaults,...s,keys_enabled:!!s?.keys_enabled,setup_complete:!!s?.setup_complete,public_origin:c.env.PUBLIC_ORIGIN};
 }
 export async function setupOwner(c: Context, input: typeof defaults, callerKey: string) {
  requireOwner(c); await checkSchema(c); idempotencyKey(callerKey);

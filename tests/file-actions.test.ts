@@ -1,3 +1,4 @@
+import { askEverywhere } from './helpers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { authenticate } from '../src/auth';
 import { decideApproval, reviewApproval } from '../src/approvals';
@@ -23,7 +24,7 @@ async function approve(id: string) {
 }
 
 describe('file submissions and exact revision execution with real D1/R2', () => {
- beforeAll(async () => { f = await database(); });
+ beforeAll(async () => { f = await database(); await askEverywhere(f.db); });
  afterAll(async () => { await f?.runtime.dispose(); });
 
  it('keeps new writes safe and replacements pending with fixed, encrypted bytes', async () => {

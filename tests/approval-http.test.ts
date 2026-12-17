@@ -1,3 +1,4 @@
+import { askEverywhere } from './helpers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Response as RuntimeResponse } from 'miniflare';
 import { database } from './helpers';
@@ -27,7 +28,7 @@ describe('approval and proxy routes in the real bundled Worker',()=>{
    captured.push({url:req.url,auth:req.headers.get('authorization'),body:await req.text()});
    return new RuntimeResponse('echo '+CANARY,{status:201,headers:{'x-echo':CANARY,'set-cookie':CANARY}});
   });
-  const agent=await setupAgent(f);token=agent.t.token;secret=agent.secret;
+  const agent=await setupAgent(f);await askEverywhere(f.db);token=agent.t.token;secret=agent.secret;
  });
  afterAll(async()=>{await f?.runtime.dispose();});
  it('holds sends for exact owner review, then executes independently of the agent connection',async()=>{

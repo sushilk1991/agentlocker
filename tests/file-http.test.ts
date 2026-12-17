@@ -1,3 +1,4 @@
+import { askEverywhere } from './helpers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { authenticate } from '../src/auth';
 import { createAgent, issueToken, replaceGrants, setAgentStatus } from '../src/agents';
@@ -23,7 +24,7 @@ async function addAgent(prefix: string) {
 }
 
 describe('file HTTP API in a bundled Worker with real local D1 and R2', () => {
- beforeAll(async () => { f = await database(true, true); token = await addAgent('/mine/'); otherToken = await addAgent('/private/'); });
+ beforeAll(async () => { f = await database(true, true); await askEverywhere(f.db); token = await addAgent('/mine/'); otherToken = await addAgent('/private/'); });
  afterAll(async () => { await f?.runtime.dispose(); });
 
  it('writes, lists, returns metadata, and downloads lossless bytes with safe headers', async () => {

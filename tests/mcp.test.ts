@@ -1,3 +1,4 @@
+import { askEverywhere } from './helpers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
 import { callTool, toolDefinitions } from '../src/mcp-tools';
@@ -33,7 +34,7 @@ describe('published MCP argument schemas',()=> {
 
 describe('MCP calls use the shared D1/R2 policy and approval services',()=> {
  let f:Awaited<ReturnType<typeof database>>,agent:Awaited<ReturnType<typeof setupAgent>>,other:Awaited<ReturnType<typeof setupAgent>>;
- beforeAll(async()=>{f=await database();agent=await setupAgent(f);other=await setupAgent(f,false);});
+ beforeAll(async()=>{f=await database(); await askEverywhere(f.db);agent=await setupAgent(f);other=await setupAgent(f,false);});
  afterAll(async()=>{await f?.runtime.dispose();});
  async function call(name:string,input:Record<string,unknown>,c=agent.c) {
   const result=await callTool(c,name,input);

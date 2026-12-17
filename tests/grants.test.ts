@@ -136,9 +136,9 @@ describe('folder and named-secret grants', () => {
   await expect(replaceGrants(owner, a.id, 3, [grant('/a/', {expires_at: 1.5})], [])).rejects.toHaveProperty('code', 'invalid_grant_expiry');
  });
 
- it('always gates deletes and sends and applies additional folder rules', async () => {
+ it('always gates sends, defaults to free deletes and applies additional folder rules', async () => {
   const {c} = await fixture();
-  expect(await requiresReview(c, 'file.delete', '/a/file')).toBe(true);
+  expect(await requiresReview(c, 'file.delete', '/a/file')).toBe(false);
   expect(await requiresReview(c, 'proxy.request', 'service-a')).toBe(true);
   expect(await requiresReview(c, 'file.read', '/a/file')).toBe(false);
   await f.db.prepare("INSERT INTO approval_rules(id,operation,prefix,version,created_at) VALUES('read-a','file.read','/a/',1,0)").run();
