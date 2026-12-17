@@ -13,7 +13,7 @@ import { submitProxy } from './proxy';
 import { disableSecret, gateSecretList, listSecrets, saveSecret } from './secrets';
 import { cleanupFiles } from './file-cleanup';
 import { gateFileRead } from './file-read-actions';
-import { download, fileMetadata, listFiles, pageLimit, readFile, retainedContent, revisions, visibleFile } from './files';
+import { download, fileMetadata, listFiles, pageLimit, readFile, searchQuery, retainedContent, revisions, visibleFile } from './files';
 import { bounded, path, sha, validateConfig } from './security';
 import { assert, Context, Env, json, LIMITS, LockerError, opaqueId, TERMINAL, one, settings } from './types';
 
@@ -176,13 +176,15 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
    query(url,[]); operation='approval.content'; response=await approvalContent(c,route.split('/')[2]);
   } else if(owner && /^\/approvals\/[^/]+$/.test(route) && request.method==='GET') {
    query(url,[]); operation='approval.review'; response=json({request_id:c.requestId,...await reviewApproval(c,route.split('/')[2])});
-  } else if (route === '/files' && request.method === 'GET') {
-   query(url, ['prefix','cursor','limit']);
+  } else if ((route === '/files' || route === '/files/search') && request.method === 'GET') {
+   query(url, ['prefix','cursor','limit','q']);
+   const q=searchQuery(url.searchParams.get('q')??undefined);
+   assert(route==='/files'||q!==undefined,'invalid_query');
    target = path(url.searchParams.get('prefix') ?? '/', true); operation = 'files.list';
    const limit = Number(url.searchParams.get('limit') ?? 50); pageLimit(limit);
    const cursor = url.searchParams.get('cursor') ?? undefined;
-   const gated = await gateFileRead(c, 'files.list', target, request.headers.get('idempotency-key'), {limit, cursor});
-   response = gated ? actionResponse(c, gated) : json({request_id: c.requestId, ...await listFiles(c, target, limit, cursor, owner)});
+   const gated = await gateFileRead(c, 'files.list', target, request.headers.get('idempotency-key'), {limit, cursor, q});
+   response = gated ? actionResponse(c, gated) : json({request_id: c.requestId, ...await listFiles(c, target, limit, cursor, owner, q)});
   } else if (route === '/files/metadata' && request.method === 'GET') {
    query(url, ['path']); target = path(url.searchParams.get('path')!); operation = 'file.metadata';
    const gated = await gateFileRead(c, 'file.read', target, request.headers.get('idempotency-key'), {metadata: true});

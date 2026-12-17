@@ -18,7 +18,7 @@
     },
     {
       "name": "locker_files_list",
-      "description": "List current files you can read under this folder. Results exclude files outside your grants. Follow the cursor for another page. An owner rule may require approval.",
+      "description": "List readable files under this folder. Optional q searches paths and untrusted text or Markdown, skipping review-gated bodies. Follow the cursor even for empty search pages. A rule may require approval.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -26,6 +26,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 1024
+          },
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           },
           "cursor": {
             "type": "string",

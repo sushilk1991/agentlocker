@@ -1,11 +1,11 @@
 import { actionAccess, actionActor, actionInput, actionScopeSQL, actionSummary, authoritySQL, verifyAction } from './action-records';
-import { accessPredicate, grantSummary } from './access';
+import { grantSummary } from './access';
 import { active, requireOwner, requireSecret } from './auth';
 import { audit, auditStatement } from './audit';
 import { readAudit } from './audit-query';
 import { DAY, executeFileAction } from './file-actions';
 import { changedOne, storageError } from './file-transaction';
-import { current, download, fileBytes, fileMetadata, listFiles, pageLimit } from './files';
+import { current, download, fileBytes, fileMetadata, listFiles, pageLimit, readablePaths } from './files';
 import { executeProxy, finishAttempt } from './proxy';
 import { listSecrets } from './secrets';
 import { base64, bytes, canonical, open, seal, unbase64 } from './security';
@@ -209,7 +209,7 @@ async function executeRead(c: Context,a: Row,input: any) {
   await fileBytes(c,input.revision);
   result=input.parameters.metadata?fileMetadata(f):{revision:input.revision,hash:input.hash,length:input.length};
  } else if(a.operation==='secrets.list')result=await listSecrets(c,input.parameters?.limit,input.parameters?.cursor);
- else {assert(a.operation==='files.list','invalid_operation');result=await listFiles(c,a.target,input.parameters.limit,input.parameters.cursor);}
+ else {assert(a.operation==='files.list','invalid_operation');result=await listFiles(c,a.target,input.parameters.limit,input.parameters.cursor,false,input.parameters.q);}
  const encrypted=await seal(c.env,'action.result',a.id,1,canonical(result));
  await c.env.DB.batch([
   statement(c,`UPDATE actions AS a SET status='succeeded',result_cipher=?,result_nonce=?,result_key_version=?,result_metadata=?,updated_at=${NOW},result_expires_at=${NOW}+? WHERE id=? AND status='executing' AND claim_id=? AND ${authoritySQL}`,
@@ -233,9 +233,7 @@ export async function actionResult(c: Context,id: string,fileLimit=LIMITS.file) 
   if(c.actor.kind!=='owner') {
    if(a.operation==='files.list') {
     // Filter the retained snapshot, never rerun the listing against newly published files.
-    const visible=await all(c,`WITH q(agent) AS (SELECT ?), f(path) AS (SELECT value FROM json_each(?))
-     SELECT f.path FROM f,q WHERE ${accessPredicate('read','q.agent','f.path')}`,c.actor.agentId,JSON.stringify(result.files.map((f:Row)=>f.path)));
-    const paths=new Set(visible.map(r=>r.path));
+    const paths=await readablePaths(c,result.files.map((f:Row)=>f.path));
     if(paths.size!==result.files.length || !(await one(c,'SELECT 1 FROM settings WHERE id=1 AND config_version=?',a.config_version)))result.cursor=null;
     result.files=result.files.filter((f:Row)=>paths.has(f.path));
    }

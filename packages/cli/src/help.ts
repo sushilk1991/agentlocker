@@ -6,7 +6,7 @@ Tokens stay in the environment. Config stores only URL and optional label.
 
 configure --url <origin> [--label <name>]
 whoami
-files list <prefix> [--cursor <cursor>] [--limit <1..100>]
+files list <prefix> [--query <text>] [--cursor <cursor>] [--limit <1..100>]
 files get <path> --output <file> [--force]
 files put <local-file> <path> [--revision <id>] [--type <media-type>]
 files delete <path> --revision <id>

@@ -6,9 +6,11 @@ export interface FolderGrant {
 export interface SecretGrant { secret_id: string; read: true | 1; expires_at?: number | null }
 export interface Identity extends Envelope {
  agent: { id: string; name: string }; token: { id: string; expires_at: number };
- grants: { folders: FolderGrant[]; secrets: {id: string; name: string; read: boolean | number; expires_at: number | null}[] };
+ notice?: string;
+ grants: { folders: FolderGrant[]; files?: (Omit<FolderGrant,'prefix'> & {path:string})[]; secrets: {id: string; name: string; read: boolean | number; expires_at: number | null}[] };
 }
 export interface FileMetadata {
+ snippet?: string;
  path: string; revision: string; length: number; hash: string; media_type: string;
  agent_id: string | null; token_id: string | null; author_kind: string;
  modified_at: number; deleted_at: number | null;

@@ -116,7 +116,8 @@ export async function grantSummary(c: Context) {
  return {folders:rows.filter(r=>r.resource.endsWith('/')).map(r=>({prefix:r.resource,...bits(r)})),
   files:rows.filter(r=>!r.resource.endsWith('/')).map(r=>({path:r.resource,...bits(r)}))};
 }
-export const ownerFileFlags = `,EXISTS(SELECT 1 FROM access_rules x WHERE x.agent_id IS NULL AND x.resource=f.path) AS locked,
+export const ownerFileFlags = `,(SELECT name FROM agents WHERE id=r.agent_id) AS agent_name,
+ EXISTS(SELECT 1 FROM access_rules x WHERE x.agent_id IS NULL AND x.resource=f.path) AS locked,
  EXISTS(SELECT 1 FROM access_rules x WHERE x.agent_id IS NOT NULL AND x.resource=f.path) AS shared`;
 
 export async function folderGrants(c: Context, agentId: string) {
