@@ -264,3 +264,14 @@
 - Only the 200-world test and the 8,370-decision migration test get 120 s timeouts. The global 15 s test timeout and serial file execution are unchanged.
 - On macOS with Node 22.24.0, the median of three isolated property runs fell from 13.174 s to 3.609 s. Both access files also passed 12/12 with `ACCESS_SEED=20261218`.
 - `npm run typecheck`, direct typechecking of both test files and `git diff --check` passed. `npm test` passed 467/467 in 26 files, including the property test in 3.508 s. `npm run test:mcp` passed 4/4 groups. `npm run test:browser` passed 108/108 separately. No push, deployment or hosted CI rerun.
+
+## Phase 1B and 1C — File history, previews and Markdown editing (18 Dec 2026)
+
+- Files shows retained versions with publication time, author, byte delta and restore state. Compare any two versions with Unicode-safe line and word diffs, side-by-side images or PDF page changes. One-click Restore checks the current revision and appends an audited owner version. Retention is unchanged.
+- Added Markdown with GFM, highlighting, sanitized Mermaid, local KaTeX, an outline and print styling. Added selectable, searchable PDFs with thumbnails, sortable CSV/TSV, JSON trees with copy actions, sandboxed HTML and image controls. View raw remains available.
+- Save checks the draft’s original revision and sends If-Match. One in-memory draft survives navigation and conflicts. Signing out, reloading or closing the tab clears it. Text previews and Markdown editing stop at 1 MiB. Large diffs and data trees fall back to downloads or text. PDF comparison checks page geometry, extracted text and a bounded raster. Search and comparison stop at 2,000 pages. Search indexes at most 10 Mi characters.
+- Chromium checked hostile markup, diagram directives, executable links, scriptless HTML and SVG images. The viewer flows recorded no console errors, CSP violations or external requests. A separate mocked image check at both widths observed one request after consent and no referrer.
+- `npm run screenshots:phase1-viewers` generated [20 PNGs](docs/screenshots/phase1-viewers/) at 1280 and 390 px, light and dark. All four runs measured CLS 0 with no page overflow. Fixed the mobile outline and verified 44 px reader buttons and selects with touch emulation active.
+- `npm run typecheck` and `npm run build` passed. The app entry was 119,271 bytes gzipped. Vite warned about the lazy Markdown chunk (637.47 kB minified) and an ignored Mermaid annotation. The Worker build was a dry run.
+- `npm test` passed **500/500 in 32 files**, including 13 viewer cases. The D1/R2 and Chromium tests verify three agent edits, historical text diffs, and an audited restore of the original bytes as owner v4. `npm run test:mcp` passed **4/4 groups**.
+- The separate `npm run test:browser` run passed **121/121 in 4 files**. `git diff --check` passed for the working tree and the full change from `e8144e5`. No push, PR, merge, deployment or remote D1 command.
