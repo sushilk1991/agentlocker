@@ -69,6 +69,7 @@ export interface FileEntry {
  agent_id: string | null; token_id: string | null; author_kind: string | null; modified_at: number; deleted_at: number | null;
 }
 export interface FileRevision extends Pick<FileEntry, 'revision' | 'length' | 'hash' | 'media_type' | 'agent_id' | 'token_id' | 'author_kind'> {
+ version: number; total: number; delta: number; restored: number; agent_name: string | null; published_at: number;
  created_at: number; restore_deadline: number | null; current: number;
 }
 export interface FileResult {id: string; status: ActionState; result_revision: string; request_id: string}

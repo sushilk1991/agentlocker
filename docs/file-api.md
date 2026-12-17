@@ -78,7 +78,10 @@ against one revision cannot both publish.
 These routes require the owner token:
 
 - `GET /files/revisions?path=/notes/a.txt&limit=50`: retained revision metadata,
-  author, and actual `restore_deadline`. Follow `cursor` for another page.
+  author, and actual `restore_deadline`. Each entry includes its publication
+  `version`, `published_at`, `agent_name`, byte `delta`, current and restored flags,
+  and the total number of retained versions. Numbers count successful writes
+  and restores even after content expires. Follow `cursor` for another page.
 - `GET /files/revisions/<revision>/content`: inspect retained bytes.
 - `POST /files/restore`: JSON with `source_revision` and `expected_revision`.
   Send an idempotency key. The expected revision must match the path's current
