@@ -248,3 +248,12 @@
 - For text replacements up to 256 KiB combined, review shows one contiguous changed section. Larger and binary proposals keep the complete raw review. The digest and full-content checks remain mandatory.
 - §9.5 and §9.14 cases 27–29 explicitly reserve moves for later. HTTP move and rename calls fail closed and MCP exposes neither. Regression coverage verifies that paths, blocks and locks stay intact. Positive move semantics, propagation of exact rules and multi-file atomicity remain future work.
 - §10 remains open. Token lifetime, reader dependencies, retention and the product name are unchanged. No remote migration, deployment, package publication, push or hosted CI run. The combined build invokes Wrangler deploy even for a dry run, so verification used Vite and the locally bundled Worker instead.
+
+## Adversarial review of Phase 0 and 1A (18 Dec 2026)
+
+- Attacked paths and encodings, prefix boundaries, deny and lock precedence, kill switches during R2 reads and MCP waits, list, search and identity leaks, MCP parity, commit guards, approval ordering, migration 0005, and the owner Share routes. No access bypass was found. Owner auth is a bearer header kept in memory, so CSRF does not apply.
+- Fixed: the replacement diff, now the default review view, showed tag characters, variation selectors and other default-ignorable code points as nothing. It now shows them as escaped code points.
+- Fixed: changing the Share level of an expired grant resent the lapsed expiry. The row read Saved while the agent still got 403.
+- Strengthened the randomized suite. It now compares `listPredicate` and `visibleGrants` with the reference. Dropping the deny check from either one fails.
+- Open for the owner: a locked or blocked existing file returns 403 where a missing name returns 404. The Keys switch invalidates all waiting work without a confirmation. An agent cannot recreate a deleted path. The property seed is fixed.
+- Checks: `npm run typecheck` passed. `npm test` passed 467/467 in 26 files. `npm run test:mcp` passed 4 groups. `npm run test:browser` passed 108/108. `git diff --check` passed. No push or deployment.
