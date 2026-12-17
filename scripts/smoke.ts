@@ -250,7 +250,8 @@ async function smoke(origin?: string, ownerToken?: string) {
 async function localSmoke() {
   const { database, askEverywhere } = await import('../tests/helpers.ts');
   const { freePort } = await import('./mcp-test-runtime.ts');
-  const origin = 'http://127.0.0.1:' + await freePort();
+  const port = process.env.AL_TEST_PORT_BASE ? Number(process.env.AL_TEST_PORT_BASE) + 7 : await freePort();
+  const origin = 'http://127.0.0.1:' + port;
   const fixture = await database(true, true, undefined, origin);
   try {
     await askEverywhere(fixture.db);

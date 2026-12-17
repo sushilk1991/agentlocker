@@ -29,8 +29,8 @@ permission to install system packages.
 | `npm run clients:build` | SDK declarations and standalone CLI output. |
 | `npm run build` | Vite and esbuild bundles, then a local Worker health check. |
 
-Set `AL_TEST_PORT_BASE` for isolated browser, client and MCP test ports in
-parallel checkouts. Reserve the base through base + 6. The Phase 1 gallery
+Set `AL_TEST_PORT_BASE` for isolated browser, client, MCP and smoke test ports in
+parallel checkouts. Reserve the base through base + 7. The Phase 1 gallery
 uses loopback port 8933. Run `npm run screenshots:search` separately.
 
 Tests use production SQL migrations and disposable credentials. They dispose
