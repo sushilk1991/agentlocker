@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Users, Plus, Copy, KeyRound, Bot, CheckCircle2, CircleOff, Power, FileText, Folder, Ban, ArrowLeft, ChevronRight, Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Agent } from '../lib/api';
@@ -15,13 +15,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { GrantEditor } from '../components/grant-editor';
 import { Share } from '../components/share';
 import { ActivityFeed, ago, useActivityRefresh } from '../components/activity-feed';
+import { disableAgent } from '../lib/disable-agent';
 import { stamp } from '../lib/management';
 
 export default function Agents() {
- const {id} = useParams();
+ const {id} = useParams(), [params, setParams] = useSearchParams();
  const {api} = useSession(), client = useQueryClient();
  const list = useQuery({queryKey: ['agents'], queryFn: ({signal}) => api.agents(signal)});
- const [creating, setCreating] = useState(false), [selected, setSelected] = useState<string>();
+ const [selected, setSelected] = useState<string>();
+ const creating = params.get('connect')==='1';
+ const setCreating = (open:boolean) => setParams(open ? {connect:'1'} : {},{replace:!open});
  const [busy, setBusy] = useState(false), [error, setError] = useState('');
  async function create(event: FormEvent<HTMLFormElement>) {
   event.preventDefault(); if (busy) return;
@@ -133,20 +136,7 @@ function AgentProfile({agent}: {agent: Agent}) {
   if (saving || !enabled) return;
   setSaving(true); setError('');
   try {
-   await api.setAgentStatus(id, 'disabled');
-   if (!api.active) return;
-   await client.invalidateQueries({queryKey:['agents']});
-   void client.invalidateQueries({queryKey:['overview']});
-   if (!api.active) return;
-   toast(name + ' is off. Its next request will be refused.', {duration:5000, action:{label:'Undo', onClick: async () => {
-    if (!api.active) return;
-    try {
-     // Do not undo a later disable or enable a different set of grants.
-     await api.setAgentStatus(id, 'enabled', agent.version + 1);
-     if (api.active) toast.success(name + ' is on. Cancelled requests stay cancelled.');
-    } catch (error) {if (api.active) toast.error(visibleText(error instanceof Error ? error.message : 'Could not undo.'));}
-    if (api.active) void client.invalidateQueries({queryKey:['agents']});
-   }}});
+   await disableAgent(api, client, agent);
   } catch (error) {if (api.active) setError(visibleText(error instanceof Error ? error.message : 'Could not disable agent.'));}
   finally {if (api.active) setSaving(false);}
  }
