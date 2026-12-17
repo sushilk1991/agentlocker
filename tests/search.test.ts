@@ -132,6 +132,31 @@ describe('published index and live permissions',()=>{
   expect(await data(await actionResult(user.c,pending.id))).toEqual({files:[],cursor:null});
  });
 
+ it('keeps read-reviewed bodies, expired grants and another identity’s cursor out of results',async()=>{
+  for(const name of ['/mine/rev/topsecret.md','/mine/rev/doc.md','/mine/open.md','/other/x.md'])await write(name,'classified body');
+  await f.db.prepare("INSERT INTO approval_rules VALUES('read-review','file.read','/mine/rev/',NULL,1,0)").run();
+  const absent=await data(await search('absent'));
+  expect((await data(await search('classified'))).files.map((v:any)=>v.path)).toEqual(['/mine/open.md']);
+  // A path term combined with a body term must not confirm the hidden body.
+  expect(await data(await search('topsecret classified'))).toEqual(absent);
+  const hit=(await data(await search('topsecret'))).files;
+  expect(hit.map((v:any)=>[v.path,v.snippet])).toEqual([['/mine/rev/topsecret.md','/mine/rev/topsecret.md']]);
+  await change('/other/x.md','read');
+  expect((await data(await search('classified',{prefix:'/'}))).files.map((v:any)=>v.path).sort()).toEqual(['/mine/open.md','/other/x.md']);
+  // Expiry takes effect on the next query, without a policy version change.
+  await f.db.prepare("UPDATE access_rules SET expires_at=1 WHERE resource='/other/x.md'").run();
+  expect((await data(await search('classified'))).files.map((v:any)=>v.path)).toEqual(['/mine/open.md']);
+  const other=await setupAgent(f,false);
+  const as=(token:string,cursor:string,owner=false)=>handleRequest(new Request(f.env.PUBLIC_ORIGIN+'/api/v1/'+(owner?'owner/':'')+'files/search?'+
+   new URLSearchParams({q:'classified',limit:'1',cursor}),{headers:{authorization:'Bearer '+token}}),f.env,f.context().ctx);
+  await write('/mine/second.md','classified');
+  const mine=(await data(await search('classified',{limit:'1'}))).cursor, owners=(await data(await search('classified',{limit:'1'},true))).cursor;
+  expect(mine&&owners).toBeTruthy();
+  for(const r of [await as(other.t.token,mine),await as(f.env.OWNER_TOKEN,mine,true),await as(user.t.token,owners)]) {
+   expect(r.status).toBe(400);expect((await data(r)).error.code).toBe('invalid_cursor');
+  }
+ });
+
  for(const transport of ['HTTP','MCP']) {
   const mcp=transport==='MCP';
   const find=(term:string,params:Record<string,any>={})=>mcp?rpc('locker_search',{q:term,...params}):search(term,params);
