@@ -36,8 +36,8 @@ A task token is shown once. Copy it into the agent's private credential settings
 Start at `/` or enter a folder such as `/work/`. **More files** loads the next page. Select a file to open it. **View raw** shows the revision, hash, byte count, media type, and complete byte review. Text previews stop at 1 MiB. Download the file for the rest.
 
 - Markdown supports an outline, task lists, tables, highlighted code, math and diagrams. Raw HTML stays inert. **Load image** contacts the displayed HTTPS host only when you choose it.
-- **Edit** opens Markdown up to 1 MiB. Switch between **Write** and **Preview**, then **Save** to create an owner revision. If the file changed, **Reload** shows the latest text alongside your draft. Review that text before choosing it as your new base and saving again. Drafts live in memory. Copy unsaved work before leaving the page or signing out.
-- In a PDF, select text, search for a phrase or jump to a page from the thumbnails. For images, choose a zoom level and backdrop.
+- **Edit** opens Markdown up to 1 MiB. Switch between **Write** and **Preview**, then **Save** to create an owner revision. If the file changed, **Reload** shows the latest text alongside your draft. Review that text before choosing it as your new base and saving again. The workspace keeps one draft in memory with its original revision. Reopen the same file after using Back or visiting another screen to resume it. Save or copy the draft before reloading the tab or signing out.
+- In a PDF, select text, search for a phrase or jump to a page from the thumbnails. Search and comparison support up to 2,000 pages. Search also limits the amount of extracted text. Download larger documents to search them locally. For images, choose a zoom level and backdrop.
 - Select a CSV or TSV column to cycle through ascending, descending and original order. Expand JSON objects and arrays to copy individual paths or values.
 - HTML opens in a sandbox with scripts, links and external resources disabled. Downloads preserve the original bytes.
 
