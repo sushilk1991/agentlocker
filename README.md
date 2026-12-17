@@ -15,7 +15,11 @@ This is a work in progress. The file API, approvals, encrypted secrets proxy,
 owner web app, remote MCP server, SDK, and CLI have local tests. The app includes
 file history and restore, secret management, policy, settings, and approval review.
 The workspace opens in Files. Use Share to manage access and Activity to
-review requests and inspect the audit trail.
+review requests and inspect the audit trail. Open an agent to see its access,
+files and recent activity, or disable it immediately. Press **⌘K** or **Ctrl+K**
+to [search files](docs/file-api.md#search) by path, text, author or date.
+After upgrading, [backfill the search index](docs/operations.md#search-backfill)
+to make existing file contents searchable.
 Use the sidebar on desktop or the navigation button on a phone. The app follows
 your system theme. You can choose light or dark in the navigation. A warning
 appears when activity is stale.

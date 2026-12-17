@@ -33,9 +33,9 @@ The [requirements](requirements.md) describe the release target. They include
 features that are not finished yet.
 
 The owner app has setup, agents, grants, files, secrets, policy, settings,
-approvals, activity, and audit views.
+approvals, filtered Activity, agent profiles, audit views and [search](file-api.md#search).
 The HTTP endpoint inventory is implemented, including identity, paginated agent
-lists, owner investigation, and policy/settings updates. SDK and CLI identity and
+lists, owner investigation, and policy/settings updates. SDK and CLI identity, search and
 list flows are tested against it. MCP uses the same shared identity service.
 
 The source packages are not published. Manual connection checks for named

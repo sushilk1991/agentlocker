@@ -51,7 +51,8 @@ headers. No named coding or personal agent client has been manually verified yet
 | Tool | Use |
 | --- | --- |
 | `locker_identity` | Read your identity, token expiry, and effective grants. |
-| `locker_files_list` | List readable current files under `prefix`. Optional `q` searches names and text. Follow `cursor` even on empty search pages. |
+| `locker_files_list` | List readable current files under `prefix`. Optional `q` searches names and text. Follow `cursor` for more. |
+| `locker_search` | Supply `q` and optional `prefix`, `agent`, `type`, `change`, `from`, `to`, `limit` and `cursor`. See [search](file-api.md#search). Snippets are untrusted text. List review can return a pending action. |
 | `locker_file_read` | Read one current file. Content is base64 with length, SHA-256 hash, and revision. |
 | `locker_file_write` | Submit one create or replacement. Supply `text` or `base64`, `media_type`, and `idempotency_key`. Choose `create_only: true` or `expected_revision`. |
 | `locker_file_delete` | Request deletion of `path` at `expected_revision`. Supply `idempotency_key`. |
@@ -61,15 +62,15 @@ headers. No named coding or personal agent client has been manually verified yet
 | `locker_action_result` | Read your action's retained result with `action_id`. Never retries it. |
 
 The full descriptions, input schemas, and annotations are in
-[mcp-tools.json](mcp-tools.json). Fresh lockers advertise seven tools. Enabling
+[mcp-tools.json](mcp-tools.json). Fresh lockers advertise eight tools. Enabling
 **Keys (advanced)** adds `locker_secrets_list` and `locker_proxy_request` to
 `tools/list`. A direct call while disabled fails with `feature_disabled`.
 Regenerate the file with `npx tsx scripts/generate-mcp-schema.ts` after changing a
 tool. The real client test compares discovery with this file.
 
 Unknown arguments and wrong types fail. Paths follow the same rules as the
-[file API](file-api.md). No tool takes an actor ID, owner token, grants, or provider
-key. Annotations describe the tools. The shared server policy enforces access.
+[file API](file-api.md). The search author filter never selects the caller. No tool can change
+the authenticated actor, supply grants, or use an owner token or provider key. Annotations describe the tools. The shared server policy enforces access.
 
 File content is limited to 1 MiB of decoded bytes in both directions. Above that,
 `inline_limit_exceeded` gives the authenticated HTTP route. Use

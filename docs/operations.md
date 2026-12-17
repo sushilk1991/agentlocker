@@ -45,13 +45,14 @@ does not recover them. Keep key backups outside the Cloudflare account.
 
 ## Upgrades
 
-This checkout requires migrations 0001–0005 and schema version 5.
+This checkout requires migrations 0001–0006 and schema version 6.
 Migration 0005 preserves each nonempty folder grant and expiry as an allow.
 It renames the old table to `folder_grants_0004`. Configured lockers start
 with root review for deletes and overwrites. Keys start on only if a stored
 key exists. New lockers start with both features off.
 
-Plan a maintenance window. A schema 4 Worker cannot serve schema 5.
+Migration 0006 installs the search index. Plan a maintenance window. A schema
+5 Worker cannot serve schema 6.
 Do not roll back the Worker alone. Test a backup and matching restore before
 upgrading. The archived table is a migration snapshot and will go stale.
 No production upgrade or rollback drill is recorded yet.
@@ -73,6 +74,22 @@ applied migrations. Do not edit released migrations, delete migration tracking,
 or run destructive down-migrations to force an older Worker to start. A code
 rollback is valid only when it supports the resulting schema.
 
+## Search backfill
+
+Migration 0006 indexes the paths of live, published files. It queues their
+contents because SQL cannot read R2. With the matching Worker running and
+maintenance off, make authenticated owner requests to
+`POST /api/v1/owner/files/reindex` with no body until `done` is true.
+Run one request at a time. Each `done: false` response identifies the
+indexed path and revision. Stop on errors. Investigate missing or damaged
+objects before retrying. Reuse the same path with `?path=/notes/plan.md`
+to repair a specific live file. Encode paths once.
+
+The Worker verifies bytes against the stored length and hash. A concurrent
+replacement or deletion prevents a stale index commit. Retrying without a
+path picks the next outstanding row. New writes and restores update the index
+automatically. A delete removes all indexed passages for that path.
+
 ## Backup and restore boundary
 
 Audit exports and seven-day file history are useful, but neither is a complete
@@ -87,13 +104,21 @@ taken in this chunk. Use your own Cloudflare account authority with permission
 to export the selected D1 database and read the selected private R2 bucket.
 Agent and owner API tokens do not grant those Cloudflare permissions.
 
-Create a private local destination outside the checkout. Export D1 using the
-configured binding, and fetch known objects using authenticated tooling:
+**Schema 6 export limitation.** With a local FTS5 table, Wrangler 4.50.0
+refused a full D1 export. Exporting an ordinary table by name worked locally.
+The example below saves just one table and one object. Inventory all ordinary
+tables, constraints, indexes, triggers and migration tracking before a backup.
+Keep the FTS virtual table, its shadow tables and `search_documents` out of
+a table-by-table dump. They contain derived, private data. In an isolated
+restore, recreate the search schema and path queue from migration 0006, then
+backfill from verified R2 objects. Do not replay the entire migration over
+an existing schema. Verify search access and completeness before opening it
+to agents. A complete remote backup and restore drill is still outstanding.
 
 ```sh
 umask 077
 mkdir -p /private/backup/agentlocker
-npx wrangler d1 export DB --remote --output /private/backup/agentlocker/d1.sql
+npx wrangler d1 export DB --remote --table files --output /private/backup/agentlocker/files.sql
 npx wrangler r2 object get '<bucket>/<object-key>' --remote \
   --file /private/backup/agentlocker/object.bin
 ```
