@@ -1,3 +1,4 @@
+import { agentRules, share, shareState } from './access';
 import { staticAsset } from './web';
 import { handleMcp } from './mcp';
 import { ownerSession, setupOwner, listAgents, agentGrants, overview } from './owner';
@@ -91,6 +92,15 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
   } else if(!owner && route==='/actions' && request.method==='GET') {
    query(url,['cursor','limit']);operation='actions.list';
    response=json({request_id:c.requestId,...await listActions(c,Number(url.searchParams.get('limit')??50),url.searchParams.get('cursor')??undefined)});
+  } else if(owner && route==='/access' && request.method==='GET') {
+   query(url,['resource']);operation='access.read';
+   response=json({request_id:c.requestId,...await shareState(c,url.searchParams.get('resource'))});
+  } else if(owner && route==='/access' && request.method==='PUT') {
+   query(url,[]);operation='access.share';
+   response=json({request_id:c.requestId,...await share(c,await bodyJson(request),request.headers.get('idempotency-key')!)});
+  } else if(owner && /^\/agents\/[^/]+\/access$/.test(route) && request.method==='GET') {
+   query(url,[]);operation='access.agent';
+   response=json({request_id:c.requestId,...await agentRules(c,route.split('/')[2])});
   } else if(owner && route==='/policy' && request.method==='GET') {
    query(url,[]);operation='policy.read';response=json({request_id:c.requestId,...await readPolicy(c)});
   } else if(owner && route==='/policy' && request.method==='PUT') {

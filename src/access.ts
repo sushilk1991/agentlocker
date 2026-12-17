@@ -1,6 +1,8 @@
 import { bump, requireOwner } from './auth';
 import { invalidateStatements } from './agents';
-import { auditStatement } from './audit';
+import { z } from 'zod';
+import { changeConfig } from './owner-config';
+import { audit, auditStatement } from './audit';
 import { path } from './security';
 import { all, assert, Context, LockerError, NOW, one, opaqueId, Row, statement } from './types';
 
@@ -127,7 +129,8 @@ export interface SecretGrant {secret_id: string; read: true; expires_at?: number
 
 export async function replaceGrants(c: Context, agentId: string, expectedVersion: number, folders: FolderGrant[], secrets: SecretGrant[]) {
  requireOwner(c);
- const a = await one(c,'SELECT status FROM agents WHERE id=?',agentId);
+ const a = await one(c,`SELECT status,(SELECT COUNT(*) FROM access_rules WHERE agent_id=agents.id
+  AND (effect='deny' OR substr(resource,-1)!='/')) AS preserved FROM agents WHERE id=?`,agentId);
  assert(a,'not_found',404);
  assert(a.status !== 'revoked', 'agent_revoked', 409);
  assert(Number.isSafeInteger(expectedVersion) && expectedVersion >= 1, 'invalid_version');
@@ -141,6 +144,7 @@ export async function replaceGrants(c: Context, agentId: string, expectedVersion
   expiry(g.expires_at);
   assert(!seen.has(g.prefix), 'duplicate_grant'); seen.add(g.prefix);
  }
+ assert(a.preserved+folders.filter(g=>g.read||g.write||g.delete).length<=1000,'rule_limit',409);
  seen.clear();
  for (const g of secrets) {
   assert(g && typeof g.secret_id === 'string' && g.read === true, 'invalid_grant');
@@ -166,4 +170,142 @@ export async function replaceGrants(c: Context, agentId: string, expectedVersion
   throw error;
  }
  return {version: expectedVersion + 1};
+}
+
+const agentId = z.string().min(1).max(100);
+const bitChoice = z.object({agentId, level:z.enum(['read','edit']), expiresAt:z.number().int().safe().positive().nullable().optional()}).strict();
+const otherChoice = z.object({agentId, level:z.enum(['none','blocked'])}).strict();
+const requestSchema = z.object({
+ expectedVersion:z.number().int().safe().positive(), resource:z.string(),
+ changes:z.array(z.union([bitChoice,otherChoice])).min(1).max(100).optional(),
+ locked:z.boolean().optional(), askBeforeDestructive:z.boolean().optional(),
+}).strict();
+export type ShareRequest = z.infer<typeof requestSchema>;
+export type ShareChange = NonNullable<ShareRequest['changes']>[number];
+export type ShareLevel = ShareChange['level'];
+export interface ShareRow {
+ agentId:string; name:string; status:'enabled'|'disabled'; level:ShareLevel|'custom';
+ bits:Bits; expiresAt:number|null; effective:Bits; inherited:Bits;
+ via:Array<{resource:Resource; effect:'allow'|'deny'; lock?:true}>;
+}
+export interface ShareState {
+ version:number; resource:Resource; kind:'file'|'folder'; locked:boolean;
+ askBefore:{on:boolean; inheritedFrom:FolderPath|null}; agents:ShareRow[];
+}
+function canonicalResource(input: unknown) {
+ assert(typeof input==='string','invalid_path');
+ return path(input,input.endsWith('/')) as Resource;
+}
+const bits = (r?: Row):Bits=>({read:!!r?.read,write:!!r?.write,delete:!!r?.delete});
+function level(r?: Row):ShareRow['level'] {
+ if (!r) return 'none';
+ if (r.effect==='deny') return 'blocked';
+ if (r.read && r.write && r.delete) return 'edit';
+ if (r.read && !r.write && !r.delete) return 'read';
+ return 'custom';
+}
+export async function agentRules(c: Context, id: string) {
+ requireOwner(c);
+ assert(agentId.safeParse(id).success,'invalid_agent');
+ assert(await one(c,'SELECT 1 FROM agents WHERE id=?',id),'not_found',404);
+ const rows=await all(c,'SELECT * FROM access_rules WHERE agent_id=? ORDER BY resource',id);
+ const rules=rows.map((r):AccessRule=>{
+  const common={id:r.id,resource:r.resource,agentId:id,source:r.source,version:r.version,createdAt:r.created_at};
+  return r.effect==='deny' ? {...common,effect:'deny',read:false,write:false,delete:false,expiresAt:null}
+   : {...common,effect:'allow',...bits(r),expiresAt:r.expires_at};
+ });
+ await audit(c,'access.agent',id,'allow','read');
+ return {rules};
+}
+
+export async function shareState(c: Context, input: unknown):Promise<ShareState> {
+ requireOwner(c);
+ const resource=canonicalResource(input),folder=resource.endsWith('/');
+ // Snapshot the version, every row, and policy in one batch. Never issue a query per agent.
+ const [config,people,matching,asking]=await c.env.DB.batch<Row>([
+  statement(c,'SELECT config_version FROM settings WHERE id=1'),
+  statement(c,"SELECT id,name,status FROM agents WHERE status!='revoked' ORDER BY name,id"),
+  statement(c,`WITH q(path) AS (SELECT ?) SELECT r.*, (expires_at IS NULL OR expires_at>${NOW}) AS live
+   FROM access_rules r,q WHERE ${covers('r.resource','q.path')} ORDER BY length(resource),resource`,resource),
+  statement(c,`WITH q(path) AS (SELECT ?) SELECT COALESCE(p.prefix,'/') AS prefix FROM approval_rules p,q
+   WHERE p.operation IN ('file.delete','file.replace') AND (p.prefix IS NULL OR ${covers('p.prefix','q.path')})
+   ORDER BY length(p.prefix) DESC`,resource),
+ ]);
+ const parent=asking.results.find(r=>r.prefix!==resource);
+ const byAgent=new Map<string|null,Row[]>();
+ for (const rule of matching.results) {
+  if (!byAgent.has(rule.agent_id)) byAgent.set(rule.agent_id,[]);
+  byAgent.get(rule.agent_id)!.push(rule);
+ }
+ const locks=byAgent.get(null)??[],locked=locks.length>0;
+ const agents=people.results.map((a):ShareRow=>{
+  const rules=byAgent.get(a.id)??[],explicit=rules.find(r=>r.resource===resource);
+  const live=rules.filter(r=>r.live);
+  const allow=bits(),inherited=bits();
+  for (const r of live) if (r.effect==='allow') {
+   for (const perm of ['read','write','delete'] as const) if (r[perm]) {
+    allow[perm]=true;
+    if (r!==explicit) inherited[perm]=true;
+   }
+  }
+  // The owner previews the agent, independent of any one task token.
+  const pending={tokenOk:true,agentOn:a.status==='enabled',locked,blocked:live.some(r=>r.effect==='deny'),allow};
+  const effective={read:verdict(pending,'read').ok,write:verdict(pending,'write').ok,delete:verdict(pending,'delete').ok};
+  return {agentId:a.id,name:a.name,status:a.status,level:level(explicit),bits:bits(explicit),expiresAt:explicit?.expires_at??null,
+   effective,inherited,via:[...locks,...live].map(r=>({resource:r.resource,effect:r.effect,...(r.agent_id===null?{lock:true as const}:{})}))};
+ });
+ await audit(c,'access.read',resource,'allow','read');
+ return {version:config.results[0].config_version,resource,kind:folder?'folder':'file',locked,agents,
+  askBefore:{on:folder&&!!asking.results.length,inheritedFrom:folder?parent?.prefix??null:null}};
+}
+
+export async function share(c: Context, input: unknown, key: string) {
+ requireOwner(c);
+ const parsed=requestSchema.safeParse(input);
+ assert(parsed.success,'invalid_share');
+ const {expectedVersion,changes=[],locked,askBeforeDestructive}=parsed.data;
+ const resource=canonicalResource(parsed.data.resource);
+ assert(changes.length || locked!==undefined || askBeforeDestructive!==undefined,'invalid_share');
+ assert(resource.endsWith('/') ? locked===undefined : askBeforeDestructive===undefined,'invalid_resource_kind');
+ assert(new Set(changes.map(r=>r.agentId)).size===changes.length,'duplicate_agent');
+ return changeConfig(c,'access',expectedVersion,parsed.data,key,async version=>{
+  const statements:D1PreparedStatement[]=[];
+  // The conditional config bump protects these counts against concurrent shares and grant edits.
+  if (changes.length) {
+   const people=await all(c,`SELECT a.id,a.status,(SELECT count(*) FROM access_rules r WHERE r.agent_id=a.id AND r.resource<>?) AS other
+    FROM agents a WHERE a.id IN (SELECT value FROM json_each(?))`,resource,JSON.stringify(changes.map(r=>r.agentId)));
+   const agents=new Map(people.map(a=>[a.id,a]));
+   for (const change of changes) {
+    const {agentId:id,level}=change,a=agents.get(id);
+    assert(a,'not_found',404);
+    assert(a.status!=='revoked','agent_revoked',409);
+    assert(level==='none'||a.other<1000,'rule_limit',409);
+    // A stale compatibility editor must never erase a newer share.
+    statements.push(statement(c,"UPDATE agents SET version=version+1 WHERE id=? AND status!='revoked'",id),
+     statement(c,'DELETE FROM access_rules WHERE agent_id=? AND resource=?',id,resource));
+    const expiry='expiresAt' in change ? change.expiresAt??null : null;
+    if (level!=='none') statements.push(statement(c,`INSERT INTO access_rules
+     (id,agent_id,resource,effect,read,write,"delete",expires_at,version,created_at) VALUES(?,?,?,?,?,?,?,?,?,${NOW})`,
+     opaqueId(),id,resource,level==='blocked'?'deny':'allow',+(level!=='blocked'),+(level==='edit'),+(level==='edit'),expiry,version));
+    statements.push(auditStatement(c,'access.share',resource,'allow','updated',{metadata:{agent_id:id,level,expires_at:expiry,version}}));
+   }
+  }
+  if (locked!==undefined) {
+   if (locked) {
+    const count=await one(c,'SELECT count(*) AS n FROM access_rules WHERE agent_id IS NULL AND resource<>?',resource);
+    assert(count!.n<5000,'lock_limit',409);
+   }
+   statements.push(statement(c,'DELETE FROM access_rules WHERE agent_id IS NULL AND resource=?',resource));
+   if (locked) statements.push(statement(c,`INSERT INTO access_rules(id,resource,effect,version,created_at) VALUES(?,?,'deny',?,${NOW})`,opaqueId(),resource,version));
+   statements.push(auditStatement(c,'access.lock',resource,'allow',locked?'locked':'unlocked',{metadata:{version}}));
+  }
+  if (askBeforeDestructive!==undefined) {
+   statements.push(statement(c,`DELETE FROM approval_rules WHERE operation IN ('file.replace','file.delete') AND COALESCE(prefix,'/')=?`,resource));
+   if (askBeforeDestructive) for (const op of ['file.replace','file.delete']) {
+    statements.push(statement(c,`INSERT INTO approval_rules VALUES(?,?,?,NULL,?,${NOW})`,opaqueId(),op,resource,version));
+   }
+   statements.push(auditStatement(c,'policy.update',resource,'allow',askBeforeDestructive?'enabled':'disabled',{metadata:{version}}));
+  }
+  return statements;
+ });
 }
