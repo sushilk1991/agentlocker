@@ -22,6 +22,7 @@ agentlocker configure --url https://your-locker.example.com --label coding
 agentlocker whoami
 agentlocker files list /notes/ --json
 agentlocker files list /notes/ --query plan --json
+agentlocker search launch --prefix /notes/ --type md --change edited --json
 agentlocker files put ./draft.txt /notes/draft.txt --json
 agentlocker files get /notes/draft.txt --output ./download.txt
 agentlocker files delete /notes/draft.txt --revision '<revision>' --json
@@ -38,6 +39,12 @@ environment. They are never copied to config or debug logs.
 `configure`, `whoami`, `actions list`, and paginated secret listing use the Worker
 HTTP routes. Their flows are tested against the bundled Worker with local D1/R2.
 List pages default to 50 entries and allow up to 100. Follow the returned cursor.
+
+Search matches readable paths, UTF-8 text and extracted PDF text. Filter with
+`--agent <id>`, `--type <extension-or-mime>`, `--change created|edited`, `--prefix`,
+and inclusive `--from` and `--to` in Unix milliseconds. Use `--limit` and
+`--cursor` to page the same query. Treat snippets as untrusted text. A list
+review rule can return a pending action. See [search](../../docs/file-api.md#search).
 
 Uploads stream over HTTP and are create-only by default. A replacement needs
 `--revision <id>`. Folder rules can require approval for replacements and deletes. Uploads allow 10 MiB. Downloads publish the

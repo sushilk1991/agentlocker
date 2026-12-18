@@ -31,7 +31,7 @@ export type Member = {id: string; digest: string};
 export interface AgentToken {id: string; label: string; prefix: string; created_at: number; expires_at: number; revoked_at: number | null}
 export interface Agent {
  id: string; name: string; description: string; status: 'enabled' | 'disabled' | 'revoked'; version: number;
- created_at: number; revoked_at: number | null; tokens: AgentToken[];
+ created_at: number; revoked_at: number | null; last_seen: number | null; tokens: AgentToken[];
 }
 export interface FolderGrant {prefix: string; read: boolean; write: boolean; delete: boolean; expires_at: number | null}
 export interface KeyGrant {secret_id: string; read: true; expires_at: number | null}
@@ -68,11 +68,13 @@ export interface FileEntry {
  path: string; revision: string; length: number | null; hash: string | null; media_type: string | null;
  agent_id: string | null; token_id: string | null; author_kind: string | null; modified_at: number; deleted_at: number | null;
 }
+export interface SearchHit extends FileEntry { snippet?: string; highlights?: [number,number][] }
 export interface FileRevision extends Pick<FileEntry, 'revision' | 'length' | 'hash' | 'media_type' | 'agent_id' | 'token_id' | 'author_kind'> {
  created_at: number; restore_deadline: number | null; current: number;
 }
 export interface FileResult {id: string; status: ActionState; result_revision: string; request_id: string}
 export interface AuditEvent {
+ previous_revision?: string | null;
  id: number; timestamp: number; actor_name: string; actor_kind: string; operation: string; target: string;
  decision: string; result: string; reason_code: string; request_id: string; action_id: string | null;
  token_id: string | null; agent_id: string | null; approval_id: string | null; attempt_id: string | null; batch_id: string | null; metadata: string;
@@ -149,7 +151,7 @@ export class OwnerApi {
  revokeAgent(id: string) { return this.request<{updated: boolean}>(`agents/${encodeURIComponent(id)}`, {method: 'PATCH', body: {status: 'revoked'}}); }
  agents(signal: AbortSignal) {return this.request<{agents: Agent[]}>('agents', {signal});}
  createAgent(name: string, description: string) {return this.request<Pick<Agent, 'id' | 'name' | 'status'>>('agents', {method: 'POST', body: {name, description}});}
- setAgentStatus(id: string, status: Agent['status']) {return this.request<{updated: boolean}>(`agents/${encodeURIComponent(id)}`, {method: 'PATCH', body: {status}});}
+ setAgentStatus(id: string, status: Agent['status'], expected_version?: number) {return this.request<{updated: boolean}>(`agents/${encodeURIComponent(id)}`, {method: 'PATCH', body: {status, expected_version}});}
  issueToken(id: string, label: string, lifetime_ms: number) {return this.request<AgentToken & {token: string}>(`agents/${encodeURIComponent(id)}/tokens`, {method: 'POST', body: {label, lifetime_ms}});}
  revokeToken(agentId: string, tokenId: string) {return this.request<{revoked: boolean}>(`agents/${encodeURIComponent(agentId)}/tokens/${encodeURIComponent(tokenId)}`, {method: 'DELETE'});}
  grants(id: string, signal: AbortSignal) {return this.request<AgentGrants>(`agents/${encodeURIComponent(id)}/grants`, {signal});}
@@ -160,16 +162,22 @@ export class OwnerApi {
  share(expectedVersion: number, resource: string, update: ShareUpdate) {
   return this.request<{version: number}>('access', {method: 'PUT', body: {expectedVersion, resource, ...update}});
  }
- agentAccess(id: string, signal: AbortSignal) {
-  return this.request<{rules: {resource: string; effect: 'allow' | 'deny'}[]}>(`agents/${encodeURIComponent(id)}/access`, {signal});
+ agentFiles(id: string, cursor: string | null, signal: AbortSignal) {
+  const params = new URLSearchParams(cursor ? {cursor} : {});
+  return this.request<{files: {path: string; created: number; edited: number}[]; cursor: string | null}>(`agents/${encodeURIComponent(id)}/files?${params}`, {signal});
  }
+ agentAccess(id: string, signal: AbortSignal) {
+  return this.request<{rules: (Bits & {resource: string; effect: 'allow' | 'deny'; expiresAt: number | null})[]}>(`agents/${encodeURIComponent(id)}/access`, {signal});
+ }
+ search(params: string, signal: AbortSignal) {return this.request<{files: SearchHit[]; cursor: string | null}>('files/search?' + params, {signal});}
+ fileMetadata(path: string, signal: AbortSignal) {return this.request<FileEntry>('files/metadata?' + new URLSearchParams({path}), {signal});}
  files(prefix: string, cursor: string | null, signal: AbortSignal) {return this.request<{files: FileEntry[]; cursor: string | null}>('files?' + new URLSearchParams({prefix, limit: '50', ...(cursor ? {cursor} : {})}), {signal});}
  revisions(path: string, cursor: string | null, signal: AbortSignal) {return this.request<{revisions: FileRevision[]; cursor: string | null}>('files/revisions?' + new URLSearchParams({path, limit: '50', ...(cursor ? {cursor} : {})}), {signal});}
  upload(path: string, bytes: Uint8Array, mediaType: string, revision?: string, digest?: string) {
   return this.request<FileResult>('files/content?' + new URLSearchParams({path}), {method: 'PUT', bytes, action: true, headers: {'content-type': mediaType,
    ...(revision ? {'if-match': '"' + revision + '"', 'x-confirm-content-sha256': digest!} : {'if-none-match': '*'})}});
  }
- deleteFile(file: FileEntry) {return this.request<FileResult>('files/content?' + new URLSearchParams({path: file.path}), {method: 'DELETE', action: true, headers: {'if-match': '"' + file.revision + '"', 'x-confirm-revision': file.revision}});}
+ deleteFile(file: Pick<FileEntry, 'path' | 'revision'>) {return this.request<FileResult>('files/content?' + new URLSearchParams({path: file.path}), {method: 'DELETE', action: true, headers: {'if-match': '"' + file.revision + '"', 'x-confirm-revision': file.revision}});}
  restore(source_revision: string, expected_revision: string) {return this.request<FileResult>('files/restore', {method: 'POST', action: true, body: {source_revision, expected_revision}});}
  async fileDownload(path: string, revision?: string, signal?: AbortSignal) {
   return this.blob(revision ? `files/revisions/${encodeURIComponent(revision)}/content` : 'files/content?' + new URLSearchParams({path}), signal);

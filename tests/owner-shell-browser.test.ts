@@ -9,7 +9,7 @@ import { saveSecret } from '../src/secrets';
 import { submitDelete, submitWrite } from '../src/file-actions';
 import { submitProxy } from '../src/proxy';
 
-const origin = 'http://127.0.0.1:18767';
+const origin = 'http://127.0.0.1:' + (Number(process.env.AL_TEST_PORT_BASE ?? 18765) + 2);
 describe.each(browserMatrix)('Owner shell and screenshot gallery at $width px in $theme', ({width, theme}) => {
  let f: Awaited<ReturnType<typeof database>>, browser: Browser, page: Page;
  let deletion: Awaited<ReturnType<typeof submitDelete>>;
@@ -132,6 +132,36 @@ describe.each(browserMatrix)('Owner shell and screenshot gallery at $width px in
   await page.getByRole('button', {name: 'Sign out', exact: true}).click();
   await ui(page.getByRole('heading', {name: 'Sign in to your locker'})).toBeVisible();
   await ui(page.locator('#file-list')).toHaveCount(0);
+ });
+
+ it('searches instantly from the keyboard, filters, shares and opens the selected result', async () => {
+  await login(); await ui(page.getByRole('heading',{name:'Review requests'})).toBeVisible();
+  const trigger = page.getByRole('button',{name:'Search locker'}), field = page.getByRole('combobox',{name:'Search locker'});
+  await trigger.focus(); await page.keyboard.press('Control+k'); await ui(field).toBeFocused();
+  await ui(page.getByRole('heading',{name:'Recent files'})).toBeVisible();
+  await field.fill('nonexistent'); await ui(page.getByText('No matches for “nonexistent”.')).toBeVisible();
+  await field.fill('notes');
+  const rows = page.locator('#search-results [role=option]');
+  await ui(rows).toHaveCount(2); await ui(rows.first().locator('mark').first()).toHaveText(/notes/i);
+  await field.press('ArrowDown'); await ui(rows.nth(1)).toHaveAttribute('aria-selected','true');
+  await field.press('ArrowUp'); await ui(rows.first()).toHaveAttribute('aria-selected','true');
+  await page.getByLabel('File type',{exact:true}).selectOption('pdf');
+  await ui(page.getByText('No matches for “notes”.')).toBeVisible();
+  await page.getByRole('button',{name:'Clear',exact:true}).click();
+  await page.getByRole('button',{name:'Folder and date filters'}).click();
+  await page.getByLabel('Folder',{exact:true}).fill('/work/archive/');
+  await ui(rows).toHaveCount(1);await ui(rows).toContainText('previous-release');
+  await expectNoPageOverflow(page);
+  await field.press('Escape');await ui(trigger).toBeFocused();
+  await page.keyboard.press('Meta+k'); await field.fill('updated');
+  await ui(rows).toHaveCount(1);await ui(rows.locator('mark')).toHaveText('Updated');
+  await field.press('Enter');await ui(page.locator('#reader .plain-text')).toContainText('Updated project notes.');
+  await page.keyboard.press('Control+k');await field.fill('updated');await ui(rows).toHaveCount(1);
+  await field.press('Control+Enter');await ui(page.getByRole('switch',{name:'Lock file'})).toBeVisible();
+  await page.keyboard.press('Escape');await ui(page.getByRole('dialog')).toHaveCount(0);
+  await trigger.click();await field.fill('Coding assistant');await ui(rows).toHaveCount(1);await field.press('Enter');
+  await ui(page.locator('.agent-profile')).toContainText('Coding assistant');
+  await expectNoPageOverflow(page);
  });
 
  it('expires an open verified review without allowing a decision or changing the stored file', async () => {

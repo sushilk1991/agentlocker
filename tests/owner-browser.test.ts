@@ -10,7 +10,7 @@ import { agentGrants } from '../src/owner';
 import { saveSecret } from '../src/secrets';
 
 let f:Awaited<ReturnType<typeof database>>,browser:Browser,page:Page;
-const origin='http://127.0.0.1:18765';
+const origin='http://127.0.0.1:' + (Number(process.env.AL_TEST_PORT_BASE ?? 18765) + 0);
 async function loginReact() {
  await page.goto(origin+'/approvals'); await page.getByLabel('Owner token', {exact:true}).fill(f.env.OWNER_TOKEN);
  await page.getByRole('button', {name:'Sign in',exact:true}).click();
@@ -47,7 +47,7 @@ describe.each(browserMatrix)('React owner approvals at $width px in $theme with 
   expect(await page.evaluate(()=>document.documentElement.classList.contains('dark'))).toBe(true);
   await page.getByRole('link',{name:'Files',exact:true}).click();await ui(page.getByText('Upload',{exact:true})).toBeVisible();
   if(width===390)await page.getByRole('button',{name:'Open navigation'}).click();
-  await page.getByRole('link',{name:/^Activity/}).click();await page.getByRole('link',{name:/^Needs you/}).click();await ui(page.getByRole('heading',{name:'Review requests'})).toBeVisible();
+  await page.getByRole('link',{name:/^Activity/}).click();await page.getByLabel('Activity options').click();await page.getByRole('link',{name:'Approvals',exact:true}).click();await ui(page.getByRole('heading',{name:'Review requests'})).toBeVisible();
 
   await signOutReact();await page.reload();await ui(page.getByRole('heading',{name:'Sign in to your locker'})).toBeVisible();
   expect(await page.evaluate(()=>localStorage.getItem('locker-theme'))).toBe('dark');

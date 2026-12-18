@@ -4,7 +4,7 @@ import { audit, auditStatement } from './audit';
 import { idempotencyKey } from './file-actions';
 import { changedOne } from './file-transaction';
 import { storageUsage } from './file-cleanup';
-import { canonical, sha } from './security';
+import { canonical, path, sha } from './security';
 import { all, assert, Context, LockerError, NOW, one, statement } from './types';
 
 const defaults = {approval_ttl:900000, quota_bytes:1073741824, retention_ms:604800000};
@@ -49,10 +49,28 @@ export async function setupOwner(c: Context, input: typeof defaults, callerKey: 
 }
 export async function listAgents(c: Context) {
  requireOwner(c);
- const agents=await all(c,'SELECT id,name,description,status,version,created_at,revoked_at FROM agents ORDER BY created_at,id');
+ const agents=await all(c,`SELECT id,name,description,status,version,created_at,revoked_at,
+  (SELECT timestamp FROM audit_events WHERE agent_id=agents.id ORDER BY id DESC LIMIT 1) AS last_seen
+  FROM agents ORDER BY created_at,id`);
  const tokens=await all(c,'SELECT id,agent_id,prefix,label,created_at,expires_at,revoked_at FROM agent_tokens ORDER BY created_at,id');
  await audit(c,'agents.list','/','allow','listed');
  return {agents:agents.map(a=>({...a,tokens:tokens.filter(t=>t.agent_id===a.id)}))};
+}
+// Publication records survive revision cleanup and changes of author. A staged
+// upload or a request awaiting approval is not a file the agent changed.
+export async function agentFiles(c: Context,id: string,cursor: string | null) {
+ requireOwner(c);
+ if (cursor !== null) path(cursor);
+ assert(await one(c,'SELECT 1 FROM agents WHERE id=?',id),'not_found',404);
+ const files=await all(c,`SELECT target AS path,MAX(target_revision IS NULL) AS created,
+  MAX(target_revision IS NOT NULL) AS edited
+  FROM actions WHERE agent_id=? AND operation='file.write' AND status='succeeded' AND target>?
+  AND EXISTS (SELECT 1 FROM files WHERE path=actions.target AND deleted_at IS NULL)
+  GROUP BY target ORDER BY target LIMIT 21`,id,cursor ?? '');
+ await audit(c,'agent.files',id,'allow','listed');
+ const more=files.length>20;
+ if (more) files.pop();
+ return {files,cursor:more?files.at(-1)!.path:null};
 }
 export async function agentGrants(c: Context,id: string) {
  requireOwner(c);

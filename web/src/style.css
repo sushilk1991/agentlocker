@@ -1038,3 +1038,17 @@ textarea {
 .access-rules .settings-row { padding: 8px 0; border-top: 1px solid var(--border); }
 .access-rules bdi { overflow-wrap: anywhere; margin-right: auto; }
 .access-rules .button { flex-shrink: 0; }
+
+.search-launch {
+ display: flex; align-items: center; gap: 8px; color: var(--muted);
+ margin-top: 24px; padding: 8px 12px; min-height: 40px; background: var(--background);
+ border: 1px solid var(--border); border-radius: 6px;
+}
+.search-launch:hover { background: var(--wash); }
+.search-launch kbd, .palette kbd {
+ font: 500 var(--text-label)/16px system-ui; border: 1px solid var(--border);
+ background: var(--card); padding: 1px 5px; border-radius: 4px;
+}
+.search-launch kbd { margin-left: auto; }
+.sidebar .search-launch + nav { margin-top: 16px; }
+.sheet .search-launch { display: none; }

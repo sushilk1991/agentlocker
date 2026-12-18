@@ -1,7 +1,7 @@
 import { agentRules, share, shareState } from './access';
 import { staticAsset } from './web';
 import { handleMcp } from './mcp';
-import { ownerSession, setupOwner, listAgents, agentGrants, overview } from './owner';
+import { ownerSession, setupOwner, listAgents, agentGrants, agentFiles, overview } from './owner';
 import { patchSettings, readPolicy, readSettings, replacePolicy } from './owner-config';
 import { readAudit, exportAudit } from './audit-query';
 import { createAgent, issueToken, replaceGrants, revokeToken, setAgentStatus } from './agents';
@@ -11,9 +11,10 @@ import { submitWrite, submitDelete, submitRestore, idempotencyKey } from './file
 import { actionResult, approvalContent, batchDecision, decideApproval, executeAction, getAction, listActions, listApprovals, ownerAction, reviewApproval, sweepActions, waitForAction } from './approvals';
 import { submitProxy } from './proxy';
 import { disableSecret, gateSecretList, listSecrets, saveSecret } from './secrets';
+import { reindexFile } from './search-index';
 import { cleanupFiles } from './file-cleanup';
-import { gateFileRead } from './file-read-actions';
-import { download, fileMetadata, listFiles, pageLimit, readFile, searchQuery, retainedContent, revisions, visibleFile } from './files';
+import { gateFileRead, requestFiles } from './file-read-actions';
+import { download, fileMetadata, pageLimit, readFile, retainedContent, revisions, visibleFile } from './files';
 import { bounded, path, sha, validateConfig } from './security';
 import { assert, Context, Env, json, LIMITS, LockerError, opaqueId, TERMINAL, one, settings } from './types';
 
@@ -98,6 +99,9 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
   } else if(owner && route==='/access' && request.method==='PUT') {
    query(url,[]);operation='access.share';
    response=json({request_id:c.requestId,...await share(c,await bodyJson(request),request.headers.get('idempotency-key')!)});
+  } else if(owner && /^\/agents\/[^/]+\/files$/.test(route) && request.method==='GET') {
+   query(url,['cursor']);operation='agent.files';
+   response=json({request_id:c.requestId,...await agentFiles(c,route.split('/')[2],url.searchParams.get('cursor'))});
   } else if(owner && /^\/agents\/[^/]+\/access$/.test(route) && request.method==='GET') {
    query(url,[]);operation='access.agent';
    response=json({request_id:c.requestId,...await agentRules(c,route.split('/')[2])});
@@ -120,7 +124,7 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
    query(url,[]);operation='agent.create';idempotencyKey(request.headers.get('idempotency-key')!);const input=await bodyJson(request,['name','description']);
    response=json({request_id:c.requestId,...await createAgent(c,input.name,input.description)},201);
   } else if(owner && /^\/agents\/[^/]+$/.test(route) && request.method==='PATCH') {
-   query(url,[]);operation='agent.status';idempotencyKey(request.headers.get('idempotency-key')!);const input=await bodyJson(request,['name','description','status']);
+   query(url,[]);operation='agent.status';idempotencyKey(request.headers.get('idempotency-key')!);const input=await bodyJson(request,['name','description','status','expected_version']);
    assert(Object.keys(input).length,'invalid_input');const id=route.split('/')[2];
    const a=await one(c,'SELECT status FROM agents WHERE id=?',id);assert(a,'not_found',404);
    await setAgentStatus(c,id,input.status??a.status,input);response=json({request_id:c.requestId,updated:true});
@@ -176,15 +180,19 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
    query(url,[]); operation='approval.content'; response=await approvalContent(c,route.split('/')[2]);
   } else if(owner && /^\/approvals\/[^/]+$/.test(route) && request.method==='GET') {
    query(url,[]); operation='approval.review'; response=json({request_id:c.requestId,...await reviewApproval(c,route.split('/')[2])});
+  } else if (owner && route==='/files/reindex' && request.method==='POST') {
+   operation='files.reindex';query(url,['path']);
+   const name=url.searchParams.get('path');
+   if(name!==null)target=path(name);
+   response=json({request_id:c.requestId,...await reindexFile(c,name??undefined)});
   } else if ((route === '/files' || route === '/files/search') && request.method === 'GET') {
-   query(url, ['prefix','cursor','limit','q']);
-   const q=searchQuery(url.searchParams.get('q')??undefined);
-   assert(route==='/files'||q!==undefined,'invalid_query');
-   target = path(url.searchParams.get('prefix') ?? '/', true); operation = 'files.list';
-   const limit = Number(url.searchParams.get('limit') ?? 50); pageLimit(limit);
-   const cursor = url.searchParams.get('cursor') ?? undefined;
-   const gated = await gateFileRead(c, 'files.list', target, request.headers.get('idempotency-key'), {limit, cursor, q});
-   response = gated ? actionResponse(c, gated) : json({request_id: c.requestId, ...await listFiles(c, target, limit, cursor, owner, q)});
+   const search=route==='/files/search'||url.searchParams.has('q');
+   operation=search?'files.search':'files.list';
+   query(url, ['prefix','cursor','limit','q',...(search?['agent','type','change','from','to']:[])]);
+   assert(!search||owner||url.searchParams.has('q'),'invalid_query');
+   target=path(url.searchParams.get('prefix')??'/',true);
+   const result=await requestFiles(c,target,request.headers.get('idempotency-key'),Object.fromEntries(url.searchParams),search);
+   response='status' in result?actionResponse(c,result):json({request_id:c.requestId,...result});
   } else if (route === '/files/metadata' && request.method === 'GET') {
    query(url, ['path']); target = path(url.searchParams.get('path')!); operation = 'file.metadata';
    const gated = await gateFileRead(c, 'file.read', target, request.headers.get('idempotency-key'), {metadata: true});

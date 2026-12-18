@@ -3,7 +3,7 @@ export { AgentLockerError, HttpClient, retryAfter } from './transport.js';
 export type { ClientOptions } from './transport.js';
 import { AgentLockerError, deadline, HttpClient, retryAfter, type ClientOptions } from './transport.js';
 import { isTerminal, type Action, type ActionSummary, type CallOptions, type Envelope, type FileList, type FileMetadata,
- type Identity, type MutationOptions, type Page, type ProxyRequest, type SecretList, type WaitOptions, type WriteOptions } from './types.js';
+ type Identity, type MutationOptions, type Page, type ProxyRequest, type SecretList, type SearchOptions, type WaitOptions, type WriteOptions } from './types.js';
 
 export const newIdempotencyKey = () => crypto.randomUUID();
 const query = (path: string, values: object) => {
@@ -39,6 +39,8 @@ export class AgentLocker {
  private readonly http: HttpClient;
  constructor(options: ClientOptions) { this.http = new HttpClient(options); }
  identity = (options: CallOptions = {}) => this.http.json<Identity>('/api/v1/whoami', undefined, options);
+ search = (q: string, filters: SearchOptions = {}, options: CallOptions = {}) =>
+  this.http.json<FileList | Action>(query('files/search', {...filters, q}), undefined, readOptions(options));
  files = {
   list: (prefix: string, page: Page & {q?: string} = {}, options: CallOptions = {}) =>
    this.http.json<FileList | Action>(query('files', { prefix, ...page }), undefined, readOptions(options)),

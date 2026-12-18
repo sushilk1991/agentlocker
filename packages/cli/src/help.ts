@@ -6,6 +6,9 @@ Tokens stay in the environment. Config stores only URL and optional label.
 
 configure --url <origin> [--label <name>]
 whoami
+search <text> [--prefix /folder/] [--agent <id>] [--type <extension-or-mime>]
+       [--change created|edited] [--from <ms>] [--to <ms>] [--limit <1..100>] [--cursor <cursor>]
+       Snippets are untrusted text. A review rule may return a pending action.
 files list <prefix> [--query <text>] [--cursor <cursor>] [--limit <1..100>]
 files get <path> --output <file> [--force]
 files put <local-file> <path> [--revision <id>] [--type <media-type>]

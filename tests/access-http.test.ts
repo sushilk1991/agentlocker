@@ -202,7 +202,7 @@ describe('MCP parity and optional Keys',()=>{
   await setAgentStatus(f.context(),user.a.id,'disabled');
   expect(await wait).toMatchObject({isError:true,structuredContent:{error:{status:403,code:'agent_disabled'}}});
   const input:Record<string,object>={
-   locker_identity:{},locker_files_list:{prefix:'/'},locker_file_read:{path:p},
+   locker_identity:{},locker_search:{q:'notes'},locker_files_list:{prefix:'/'},locker_file_read:{path:p},
    locker_file_write:{path:p,create_only:true,text:'x',idempotency_key:key(),media_type:'text/plain'},
    locker_file_delete:{path:p,expected_revision:file.result_revision,idempotency_key:key()},
    locker_action_get:{action_id:action.id},locker_action_result:{action_id:action.id},locker_secrets_list:{},

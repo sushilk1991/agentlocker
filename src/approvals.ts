@@ -7,6 +7,7 @@ import { DAY, executeFileAction } from './file-actions';
 import { changedOne, storageError } from './file-transaction';
 import { current, download, fileBytes, fileMetadata, listFiles, pageLimit, readablePaths } from './files';
 import { executeProxy, finishAttempt } from './proxy';
+import { searchFiles } from './search';
 import { listSecrets } from './secrets';
 import { base64, bytes, canonical, open, seal, unbase64 } from './security';
 import { all, assert, Context, json, LIMITS, LockerError, NOW, one, opaqueId, Row, statement } from './types';
@@ -212,7 +213,11 @@ async function executeRead(c: Context,a: Row,input: any) {
   await fileBytes(c,input.revision);
   result=input.parameters.metadata?fileMetadata(f):{revision:input.revision,hash:input.hash,length:input.length};
  } else if(a.operation==='secrets.list')result=await listSecrets(c,input.parameters?.limit,input.parameters?.cursor);
- else {assert(a.operation==='files.list','invalid_operation');result=await listFiles(c,a.target,input.parameters.limit,input.parameters.cursor,false,input.parameters.q);}
+ else {
+  assert(a.operation==='files.list','invalid_operation');
+  const {limit,cursor,q,filters}=input.parameters;
+  result=q===undefined?await listFiles(c,a.target,limit,cursor):await searchFiles(c,a.target,limit,cursor,q,filters);
+ }
  const encrypted=await seal(c.env,'action.result',a.id,1,canonical(result));
  await c.env.DB.batch([
   statement(c,`UPDATE actions AS a SET status='succeeded',result_cipher=?,result_nonce=?,result_key_version=?,result_metadata=?,updated_at=${NOW},result_expires_at=${NOW}+? WHERE id=? AND status='executing' AND claim_id=? AND ${authoritySQL}`,
@@ -237,7 +242,11 @@ export async function actionResult(c: Context,id: string,fileLimit=LIMITS.file) 
    if(a.operation==='files.list') {
     // Filter the retained snapshot, never rerun the listing against newly published files.
     const paths=await readablePaths(c,result.files.map((f:Row)=>f.path));
-    if(paths.size!==result.files.length || !(await one(c,'SELECT 1 FROM settings WHERE id=1 AND config_version=?',a.config_version)))result.cursor=null;
+    const samePolicy=await one(c,'SELECT 1 FROM settings WHERE id=1 AND config_version=?',a.config_version);
+    if(paths.size!==result.files.length || !samePolicy)result.cursor=null;
+    // A new read review may cover a previously searchable body. Even the
+    // presence of its path would confirm that the old query matched.
+    if(!samePolicy && result.files.some((f:Row)=>f.snippet!==undefined))result.files=[];
     result.files=result.files.filter((f:Row)=>paths.has(f.path));
    }
    if(a.operation==='secrets.list')for(const secret of result.secrets)await requireSecret(c,secret.name);

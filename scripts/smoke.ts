@@ -250,7 +250,8 @@ async function smoke(origin?: string, ownerToken?: string) {
 async function localSmoke() {
   const { database, askEverywhere } = await import('../tests/helpers.ts');
   const { freePort } = await import('./mcp-test-runtime.ts');
-  const origin = 'http://127.0.0.1:' + await freePort();
+  const port = process.env.AL_TEST_PORT_BASE ? Number(process.env.AL_TEST_PORT_BASE) + 7 : await freePort();
+  const origin = 'http://127.0.0.1:' + port;
   const fixture = await database(true, true, undefined, origin);
   try {
     await askEverywhere(fixture.db);
@@ -264,7 +265,7 @@ const local = process.argv.includes('--local');
 try {
   if (local) await localSmoke();
   else await smoke(process.env.AGENTLOCKER_URL, process.env.AGENTLOCKER_OWNER_TOKEN);
-  console.log(`Smoke passed (${passed} checks). run=${run} app=0.1.0 schema=5`);
+  console.log(`Smoke passed (${passed} checks). run=${run} app=0.1.0 schema=6`);
 } catch {
   if (!failed && local) console.error('FAIL local smoke fixture. Run npm run web:build first.');
   if (!failed && !local) console.error('FAIL smoke configuration or connection. Set AGENTLOCKER_URL to the exact origin and AGENTLOCKER_OWNER_TOKEN through the environment.');

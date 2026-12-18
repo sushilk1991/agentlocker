@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
-import { Users, Plus, Copy, KeyRound } from 'lucide-react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Users, Plus, Copy, KeyRound, Bot, CheckCircle2, CircleOff, Power, FileText, Folder, Ban, ArrowLeft, ChevronRight, Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Agent } from '../lib/api';
 import { useSession } from '../lib/session';
@@ -13,11 +13,18 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../compon
 import { ConfirmDialog } from '../components/ui/confirm-dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { GrantEditor } from '../components/grant-editor';
+import { Share } from '../components/share';
+import { ActivityFeed, ago, useActivityRefresh } from '../components/activity-feed';
+import { disableAgent } from '../lib/disable-agent';
+import { stamp } from '../lib/management';
 
 export default function Agents() {
+ const {id} = useParams(), [params, setParams] = useSearchParams();
  const {api} = useSession(), client = useQueryClient();
  const list = useQuery({queryKey: ['agents'], queryFn: ({signal}) => api.agents(signal)});
- const [creating, setCreating] = useState(false), [selected, setSelected] = useState<string>();
+ const [selected, setSelected] = useState<string>();
+ const creating = params.get('connect')==='1';
+ const setCreating = (open:boolean) => setParams(open ? {connect:'1'} : {},{replace:!open});
  const [busy, setBusy] = useState(false), [error, setError] = useState('');
  async function create(event: FormEvent<HTMLFormElement>) {
   event.preventDefault(); if (busy) return;
@@ -31,13 +38,30 @@ export default function Agents() {
   finally {if (api.active) setBusy(false);}
  }
  const agent = list.data?.agents.find(item => item.id === selected);
+ if (id) {
+  const active = list.data?.agents.find(item => item.id === id);
+  return <>
+   <Link className="profile-back" to="/agents"><ArrowLeft size={16} />All agents</Link>
+   {list.isPending && <Skeleton />}
+   {list.error && <p role="alert" className="warning">{visibleText(list.error.message)} <Button variant="outline" onClick={() => void list.refetch()}>Reload agents</Button></p>}
+   {list.data && !active && <p role="alert">This agent could not be found.</p>}
+   {active && <div className="agent-columns">
+    <aside aria-label="All agents" className="agent-picker">{list.data!.agents.map(item =>
+     <Link key={item.id} to={'/agents/' + item.id} aria-current={item.id === active.id ? 'page' : undefined}>
+      <Bot size={16} /><span><strong><bdi>{visibleText(item.name)}</bdi></strong><span>{item.last_seen ? 'Last seen ' + ago(item.last_seen) : 'No requests yet'}</span></span>
+      <span className="agent-state">{item.status === 'enabled' ? <CheckCircle2 size={16} /> : <CircleOff size={16} />}{item.status}</span>
+     </Link>)}</aside>
+    <AgentProfile key={active.id} agent={active} />
+   </div>}
+  </>;
+ }
  return <>
   <div className="queue-heading agents-heading"><p>Give each agent its own login. New agents start disabled with no access.</p><Button onClick={() => {setError(''); setCreating(true);}}><Plus size={16} />Create agent</Button></div>
   {list.isPending && <Skeleton />}
   {list.error && <p role="alert" className="warning">{visibleText(list.error.message)} <Button variant="outline" onClick={() => void list.refetch()}>Reload agents</Button></p>}
   {list.data?.agents.length === 0 && <section className="panel empty"><span className="empty-icon"><Users size={30} /></span><h2>No agents yet</h2><p>Create an agent, add narrow grants, and issue a short task token.</p></section>}
   {!!list.data?.agents.length && <section className="panel table-panel agents-table"><Table><TableHeader><TableRow><TableHead>Agent</TableHead><TableHead>Status</TableHead><TableHead>Task tokens</TableHead><TableHead>Access</TableHead></TableRow></TableHeader><TableBody>{list.data.agents.map(item => <TableRow key={item.id}>
-   <TableCell><strong>{visibleText(item.name)}</strong><p>{visibleText(item.description || 'No description')}</p><small>Agent ID: {item.id}</small></TableCell>
+   <TableCell><Link to={'/agents/' + item.id} className="text-link"><strong><bdi>{visibleText(item.name)}</bdi></strong></Link><p>{visibleText(item.description || 'No description')}</p><small>Agent ID: {item.id}</small></TableCell>
    <TableCell><span className="mobile-cell-label">Status</span><Badge variant={item.status === 'enabled' ? 'default' : item.status === 'revoked' ? 'destructive' : 'secondary'}>{item.status}</Badge></TableCell>
    <TableCell><span className="mobile-cell-label">Task tokens</span>{item.tokens.filter(token => !token.revoked_at && token.expires_at > Date.now()).length} active</TableCell>
    <TableCell><Button variant="outline" onClick={() => setSelected(item.id)}>Manage {visibleText(item.name)}</Button></TableCell>
@@ -93,4 +117,73 @@ function ManageAgent({agent, onClose}: {agent: Agent; onClose: () => void}) {
   <GrantEditor agent={agent} busy={busy} onEnable={() => setConfirm({description: `Enable ${visibleText(agent.name)} with the reviewed grants and task tokens shown?`, run: () => changeStatus('enabled')})} />
   {confirm && <ConfirmDialog description={confirm.description} onCancel={() => setConfirm(undefined)} onConfirm={() => {void run(confirm.run, 'Access updated. Unexecuted requests use the current policy.'); setConfirm(undefined);}} />}
  </DialogContent></Dialog>;
+}
+
+function AgentProfile({agent}: {agent: Agent}) {
+ const {api} = useSession(), client = useQueryClient();
+ const {id, status} = agent, name = visibleText(agent.name);
+ const [detail, setDetail] = useState(false);
+ const [managing, setManaging] = useState(false), [resource, setResource] = useState<string>();
+ const [saving, setSaving] = useState(false), [error, setError] = useState('');
+ const access = useQuery({queryKey:['agent-access', id, agent.version], queryFn: ({signal}) => api.agentAccess(id, signal)});
+ const files = useInfiniteQuery({queryKey: ['agent-files', id], initialPageParam: null as string | null,
+  queryFn: ({signal, pageParam}) => api.agentFiles(id, pageParam, signal), getNextPageParam: page => page.cursor ?? undefined});
+ const recent = useQuery({queryKey: ['activity', id], queryFn: ({signal}) =>
+  api.audit(new URLSearchParams({agent_id:id, feed:'true', limit:'20'}).toString(), null, signal)});
+ useActivityRefresh(id);
+ const enabled = status === 'enabled', revoked = status === 'revoked';
+ async function disable() {
+  if (saving || !enabled) return;
+  setSaving(true); setError('');
+  try {
+   await disableAgent(api, client, agent);
+  } catch (error) {if (api.active) setError(visibleText(error instanceof Error ? error.message : 'Could not disable agent.'));}
+  finally {if (api.active) setSaving(false);}
+ }
+ const failed = access.error || recent.error || files.error;
+ return <article className="agent-profile">
+  <header className="profile-title">
+   <div><h2><bdi>{name}</bdi></h2>
+    <p><span className="agent-state">{enabled ? <CheckCircle2 size={16} /> : <CircleOff size={16} />}{status}</span>
+     <span title={stamp(agent.last_seen)}>Last seen {agent.last_seen ? ago(agent.last_seen) : 'never'}</span></p>
+   </div>
+   {enabled && <Button data-primary={!managing && !resource && !detail || undefined} variant="destructive" disabled={saving} onClick={() => void disable()}><Power size={16} />{saving ? 'Disabling…' : 'Disable agent'}</Button>}
+  </header>
+  {agent.description && <p className="agent-description"><bdi>{visibleText(agent.description)}</bdi></p>}
+  {error && <p role="alert" className="warning">{error}</p>}
+  {failed && <p role="alert" className="warning">{visibleText(failed.message)} <Button variant="outline" onClick={() => {
+   if (access.error) void access.refetch(); if (files.error) void files.refetch(); if (recent.error) void recent.refetch();
+  }}>Retry</Button></p>}
+  <section aria-label="Explicit access">
+   <div className="profile-heading"><h3>Access</h3><Button variant="ghost" onClick={() => setManaging(true)}><Settings2 size={16} />Manage agent</Button></div>
+   {access.isPending && <Skeleton />}
+   {!access.data?.rules.length && access.data && <p>No files or folders shared.</p>}
+   {access.data?.rules.map(rule => {
+    const blocked = rule.effect === 'deny', bits = (['read','write','delete'] as const).filter(bit => rule[bit]);
+    const label = blocked ? 'Blocked' : bits.length === 3 ? 'Can edit' : 'Can ' + bits.join(', ');
+    return <button key={rule.resource} disabled={revoked} className="profile-row" onClick={() => setResource(rule.resource)}>
+     {rule.resource.endsWith('/') ? <Folder size={16} /> : <FileText size={16} />}
+     <span><bdi>{visibleText(rule.resource)}</bdi>{rule.expiresAt !== null && <span>{rule.expiresAt <= Date.now() ? 'Expired' : 'Expires ' + stamp(rule.expiresAt)}</span>}</span>
+     <span className={blocked ? 'is-blocked' : ''}>{blocked && <Ban size={16} />}{label}</span>{!revoked && <ChevronRight size={16} />}
+    </button>;
+   })}
+  </section>
+  <section aria-label="Files created or edited">
+   <div className="profile-heading"><h3>Files created or edited</h3></div>
+   {files.isPending && <Skeleton />}
+   {files.data?.pages[0].files.length === 0 && <p>No live files from this agent.</p>}
+   {files.data?.pages.flatMap(page => page.files).map(file => <Link className="profile-row" key={file.path} to={'/files?' + new URLSearchParams({open:file.path})}>
+    <FileText size={16} /><bdi>{visibleText(file.path)}</bdi><span>{file.created ? file.edited ? 'Created and edited' : 'Created' : 'Edited'}</span><ChevronRight size={16} />
+   </Link>)}
+   {files.hasNextPage && <Button variant="ghost" disabled={files.isFetchingNextPage} onClick={() => void files.fetchNextPage()}>More files</Button>}
+  </section>
+  <section aria-label="Recent activity">
+   <div className="profile-heading"><h3>Recent activity</h3><Link to={'/activity?' + new URLSearchParams({agent:id})}>See all <ChevronRight size={16} /></Link></div>
+   {recent.isPending && <Skeleton />}
+   {recent.data?.events.length === 0 && <p>No activity yet.</p>}
+   {recent.data && <ActivityFeed recent events={recent.data.events} onDetail={setDetail} />}
+  </section>
+  {managing && <ManageAgent agent={agent} onClose={() => setManaging(false)} />}
+  {resource && <Share resource={resource} close={() => setResource(undefined)} />}
+ </article>;
 }
