@@ -265,6 +265,26 @@
 - On macOS with Node 22.24.0, the median of three isolated property runs fell from 13.174 s to 3.609 s. Both access files also passed 12/12 with `ACCESS_SEED=20261218`.
 - `npm run typecheck`, direct typechecking of both test files and `git diff --check` passed. `npm test` passed 467/467 in 26 files, including the property test in 3.508 s. `npm run test:mcp` passed 4/4 groups. `npm run test:browser` passed 108/108 separately. No push, deployment or hosted CI rerun.
 
+## Phase 1B and 1C — File history, previews and Markdown editing (18 Dec 2026)
+
+- Files shows retained versions with publication time, author, byte delta and restore state. Compare any two versions with Unicode-safe line and word diffs, side-by-side images or PDF page changes. One-click Restore checks the current revision and appends an audited owner version. Retention is unchanged.
+- Added Markdown with GFM, highlighting, sanitized Mermaid, local KaTeX, an outline and print styling. Added selectable, searchable PDFs with thumbnails, sortable CSV/TSV, JSON trees with copy actions, sandboxed HTML and image controls. View raw remains available.
+- Save checks the draft’s original revision and sends If-Match. One in-memory draft survives navigation and conflicts. Signing out, reloading or closing the tab clears it. Text previews and Markdown editing stop at 1 MiB. Large diffs and data trees fall back to downloads or text. PDF comparison checks page geometry, extracted text and a bounded raster. Search and comparison stop at 2,000 pages. Search indexes at most 10 Mi characters.
+- Chromium checked hostile markup, diagram directives, executable links, scriptless HTML and SVG images. The viewer flows recorded no console errors, CSP violations or external requests. A separate mocked image check at both widths observed one request after consent and no referrer.
+- `npm run screenshots:phase1-viewers` generated [20 PNGs](docs/screenshots/phase1-viewers/) at 1280 and 390 px, light and dark. All four runs measured CLS 0 with no page overflow. Fixed the mobile outline and verified 44 px reader buttons and selects with touch emulation active.
+- `npm run typecheck` and `npm run build` passed. The app entry was 119,271 bytes gzipped. Vite warned about the lazy Markdown chunk (637.47 kB minified) and an ignored Mermaid annotation. The Worker build was a dry run.
+- `npm test` passed **500/500 in 32 files**, including 13 viewer cases. The D1/R2 and Chromium tests verify three agent edits, historical text diffs, and an audited restore of the original bytes as owner v4. `npm run test:mcp` passed **4/4 groups**.
+- The separate `npm run test:browser` run passed **121/121 in 4 files**. `git diff --check` passed for the working tree and the full change from `e8144e5`. No push, PR, merge, deployment or remote D1 command.
+
+## Adversarial review and design judge of Phase 1B and 1C (18 Dec 2026)
+
+- Probed in Chromium: raw HTML, mixed-case, tab, entity, autolink and reference `javascript:` links, remote images, Mermaid directives, image shapes, `style` and `classDef` with `url()`, Markdown labels, icons and sequence links, KaTeX `\href`, `\includegraphics` and `\htmlStyle`, and HTML resource attributes. No script ran, no CSP violation occurred and no external request was made before a click. The CSP adds `img-src https:` only for chosen Markdown images, plus `blob:` and a same-origin worker. It has no `unsafe-eval`, inline script or CDN host.
+- Fixed: KaTeX caps positive sizes only. A negative kern or nested `\raisebox` in agent-written math could paint text, such as a fake "Edited by Owner", over the file list or reader header. The Markdown body now clips its content. A Chromium test hit-tests the spoofed text and failed before the fix.
+- Fixed: the JSON tree showed `0.10000000000000000001` as `0.1` and `-0` as `0`. Where the browser exposes JSON source text, a number that would display differently now falls back to raw text. The unit test failed before the fix.
+- Design judge: JSON at 390 px showed two copy icons on every row. JSON and CSV also ended in a clipped frame above empty space. JSON now scrolls with the page and shows one row's actions at a time. The table fills the mobile viewport and right-aligns numeric columns. An older version reads "Restorable until Dec 24, 9:30 AM" instead of a raw timestamp. Regenerated the 20 PNGs and inspected each one.
+- Open: names outside diffs still render tag characters and variation selectors as nothing, as before this phase. One of five screenshot runs measured CLS 0.0000177 right after a fresh build. The four later runs, including one fresh build, measured 0.
+- `npm run typecheck` and `npm run build` passed. The app entry is 119,293 bytes gzipped. `npm test` passed **502/502 in 32 files**. `npm run test:mcp` passed **4/4 groups**. `npm run test:browser` passed **121/121 in 4 files**. `git diff --check` passed. No push, PR, merge or deployment.
+
 ## Phase 1D + 1E — Activity, agent profiles and search (18 Dec 2026)
 
 - Added `/activity` with agent, action and folder URL filters, grouped reads, refusal reasons, Event details, change review, revision-checked Undo and exports. The agent page shows last seen, grants and blocks, published files and the latest 20 events. Disabling an agent takes effect on its next request. Undo checks the agent version.
@@ -283,3 +303,11 @@
 - Open for the owner: agent author and date filters reveal the write history of readable files. Response time grows with hidden matches. One unreadable R2 object blocks the unpathed backfill queue. One-letter prefixes scan more of the index.
 - Design scores were 4 or 5 on clarity, restraint and hierarchy for Activity, the agent page and ⌘K at both widths and in both themes.
 - Checks: `npm run typecheck` passed. `npm test` passed 514/514 in 28 files. `npm run test:mcp` passed 5 groups. `npm run test:browser` passed 120/120. `npm run build` and `git diff --check` passed. No push or deployment.
+
+## Merge of Phase 1D + 1E into Phase 1B + 1C (18 Dec 2026)
+
+- Merged `origin/main` (Activity, agent profiles, FTS5 search and the ⌘K palette) into the viewers branch (file history, rich previews and the Markdown editor). Both feature sets work together. Six conflicted files were resolved by keeping both sides.
+- The shell keeps the palette, Activity navigation and mobile search button, plus the in-memory Markdown draft, its leave warning and sign-out clearing. Files accepts palette and agent-page deep links (`open`, `share=1`), fetches a deep-linked file past the first list page, and still guards an unsaved draft on navigation. Palette navigation does not discard the draft; it stays pinned in the shell.
+- Fixed a duplicate `fileMetadata` method from the automatic merge. One optional-signal method now serves the editor checks and the deep-link fetch.
+- Fixed: the mobile reader hid the whole page heading, including the new Search button, so search could not be opened by tap while reading a file at phone width. The heading now hides everything except Search while a file is open. The two failing 390 px palette tests failed before this fix and pass after it.
+- Checks: `npm run typecheck` passed. `npm run build` passed (Vite, esbuild and the Miniflare worker check). `npm test` passed **549/549 in 34 files**. `npm run test:mcp` passed **5/5 groups**. `npm run test:browser` passed **133/133 in 4 files**. `git diff --check` passed. No push, merge to main, or deployment.

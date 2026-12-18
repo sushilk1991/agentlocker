@@ -4,7 +4,7 @@ import { visibleText } from './review';
 // must appear as a code. Tag characters can spell hidden ASCII instructions, and
 // selectors or fillers can make two different lines look identical.
 const invisible = /[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
-const reveal = (text: string) => visibleText(text).replace(invisible, c => {
+export const reveal = (text: string) => visibleText(text).replace(invisible, c => {
  const code = c.codePointAt(0)!;
  return code > 0xffff ? '\\u{' + code.toString(16) + '}' : '\\u' + code.toString(16).padStart(4, '0');
 });

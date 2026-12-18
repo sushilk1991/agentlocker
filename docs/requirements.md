@@ -304,7 +304,7 @@ Owner audit filters: time range, agent, token, operation, exact path or segment 
 - **Activity:** a recent event timeline, last successful refresh, pending count, failed/unknown outcomes, and current storage and queue warnings. Default activity can hide routine polls and owner dashboard reads, with a filter to include them. Hiding is presentation only; those events stay in the log.
 - **Agents:** create, enable, revoke, inspect grants, issue expiring task tokens, rotate/revoke tokens, and view that agent's activity. Show a token only once with a copy control and clear local-storage advice.
 - **Share:** set folder or exact file permissions, block agents, lock files, show effective access and expiry, and warn on root-folder access. There are no grants inferred from an agent's prose description.
-- **Files:** open here by default. Put byte details under View raw. Browse and search authorized owner paths, upload/download, see current revision authorship, delete with explicit confirmation, inspect retained versions and restore deadlines, and restore as owner.
+- **Files:** open here by default. Put byte details under View raw. Browse and search authorized owner paths, upload/download, see current revision authorship, delete with explicit confirmation, preview documents safely, edit Markdown with a revision precondition, compare retained versions, inspect restore deadlines, and restore as owner.
 - **Keys (advanced):** when enabled in Settings, create/replace/disable a value, configure one supported injection header and exact hosts, see granted agents and use history. Never reveal a saved value.
 - **Activity → Needs you:** persistent pending list, full review, individual and batch approve/deny, expired history, reasons, and execution outcomes.
 - **Activity → Event details:** filters, per-action timelines, and export.
@@ -411,6 +411,7 @@ The following is the required endpoint inventory. Query paths carry logical path
 | `GET /api/v1/owner/policy` | Owner | Additional approval rules and version. |
 | `PUT /api/v1/owner/policy` | Owner | Replace additional rules with version precondition. Proxy review cannot be removed. |
 | `GET /api/v1/owner/files` | Owner | Browse current files and tombstones. |
+| `GET /api/v1/owner/files/metadata?path=...` | Owner | Current file metadata and revision. |
 | `GET /api/v1/owner/files/content?path=...` | Owner | Current content download. |
 | `PUT /api/v1/owner/files/content?path=...` | Owner | Upload with explicit create/replace precondition. Replacing requires full owner confirmation, including content digest. |
 | `DELETE /api/v1/owner/files/content?path=...` | Owner | Explicitly confirmed exact-revision soft delete. |

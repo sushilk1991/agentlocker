@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Users, Folder, Activity, Settings, Menu, LogOut, RefreshCw, Search } from 'lucide-react';
+import type { MarkdownDraft } from '../viewers/editor';
 import { Brand } from '../app';
 import { useSession } from '../lib/session';
 import { useOverview } from '../lib/polling';
@@ -20,8 +21,20 @@ const secondary = {
  secrets: {parent: 'settings', title: 'Keys'}, policy: {parent: 'settings', title: 'Policy'},
 };
 
+export type DraftContext = {edit?: MarkdownDraft; setEdit: Dispatch<SetStateAction<MarkdownDraft | undefined>>};
+
 export default function Shell() {
- const {signOut} = useSession(), overview = useOverview(), location = useLocation();
+ const [edit, setEdit] = useState<MarkdownDraft>();
+ useEffect(() => {
+  if (!edit) return;
+  const {buffer} = edit;
+  function warn(event: BeforeUnloadEvent) {
+   if (buffer.current.text !== buffer.current.original) event.preventDefault();
+  }
+  window.addEventListener('beforeunload', warn);
+  return () => window.removeEventListener('beforeunload', warn);
+ }, [edit]);
+ const {signOut, keysEnabled} = useSession(), overview = useOverview(), location = useLocation();
  const [open, setOpen] = useState(false);
  const [searching, setSearching] = useState(false);
  useEffect(() => {
@@ -53,16 +66,16 @@ export default function Shell() {
     <header className="page-heading">
      <SheetTrigger asChild><Button variant="ghost" className="mobile-menu" aria-label="Open navigation"><Menu size={20} /></Button></SheetTrigger>
      <h1>{title}</h1>
-     <Button className="mobile-menu" variant="ghost" aria-label="Search locker" aria-haspopup="dialog" onClick={() => setSearching(true)}><Search size={20} /></Button>
+     <Button className="mobile-menu search-trigger" variant="ghost" aria-label="Search locker" aria-haspopup="dialog" onClick={() => setSearching(true)}><Search size={20} /></Button>
      <Button variant="ghost" aria-label="Refresh now" title={overview.dataUpdatedAt ? 'Last refreshed ' + new Date(overview.dataUpdatedAt).toLocaleTimeString() : 'Refresh now'} disabled={overview.isFetching} onClick={() => void overview.refetch()}><RefreshCw size={16} /></Button>
     </header>
     <div className="workspace-warnings">
      {overview.stale && <p id="stale" role="status" className="warning">Activity is stale. Last refresh failed. Showing the last successful data.</p>}
      {overview.data?.warnings.map(warning => <p className="warning" key={warning}>{visibleText(warning)}</p>)}
     </div>
-    {(route === 'activity' || route === 'audit') && pending > 0 && <Button asChild variant="outline"><Link to="/approvals">Needs you · {pending}</Link></Button>}
+    {(route === 'activity' || route === 'audit') && (keysEnabled || pending > 0) && <Button asChild variant="outline"><Link to="/approvals">Needs you · {pending}</Link></Button>}
     {route === 'approvals' && <Link className="text-link" to="/audit">Audit log</Link>}
-    <Suspense fallback={<Skeleton />}><Outlet context={{overview: overview.data, visible: overview.visible}} /></Suspense>
+    <Suspense fallback={<Skeleton />}><Outlet context={{edit, setEdit, overview: overview.data, visible: overview.visible}} /></Suspense>
    </main>
   </div>
  </div>

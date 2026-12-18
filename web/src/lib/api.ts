@@ -70,6 +70,7 @@ export interface FileEntry {
 }
 export interface SearchHit extends FileEntry { snippet?: string; highlights?: [number,number][] }
 export interface FileRevision extends Pick<FileEntry, 'revision' | 'length' | 'hash' | 'media_type' | 'agent_id' | 'token_id' | 'author_kind'> {
+ version: number; total: number; delta: number; restored: number; agent_name: string | null; published_at: number;
  created_at: number; restore_deadline: number | null; current: number;
 }
 export interface FileResult {id: string; status: ActionState; result_revision: string; request_id: string}
@@ -170,7 +171,7 @@ export class OwnerApi {
   return this.request<{rules: (Bits & {resource: string; effect: 'allow' | 'deny'; expiresAt: number | null})[]}>(`agents/${encodeURIComponent(id)}/access`, {signal});
  }
  search(params: string, signal: AbortSignal) {return this.request<{files: SearchHit[]; cursor: string | null}>('files/search?' + params, {signal});}
- fileMetadata(path: string, signal: AbortSignal) {return this.request<FileEntry>('files/metadata?' + new URLSearchParams({path}), {signal});}
+ fileMetadata(path: string, signal?: AbortSignal) {return this.request<FileEntry>('files/metadata?' + new URLSearchParams({path}), {signal});}
  files(prefix: string, cursor: string | null, signal: AbortSignal) {return this.request<{files: FileEntry[]; cursor: string | null}>('files?' + new URLSearchParams({prefix, limit: '50', ...(cursor ? {cursor} : {})}), {signal});}
  revisions(path: string, cursor: string | null, signal: AbortSignal) {return this.request<{revisions: FileRevision[]; cursor: string | null}>('files/revisions?' + new URLSearchParams({path, limit: '50', ...(cursor ? {cursor} : {})}), {signal});}
  upload(path: string, bytes: Uint8Array, mediaType: string, revision?: string, digest?: string) {

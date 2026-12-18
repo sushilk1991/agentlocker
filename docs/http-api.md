@@ -142,12 +142,13 @@ an agent on agent routes. Owner responses never reveal a saved provider value.
 | `GET /policy` | Read additional rules, mandatory gates, and version. |
 | `PUT /policy` | Replace additional rules with `expected_version`. |
 | `GET /files` | Browse current files and tombstones; accepts `prefix`, `limit`, `cursor`. |
+| `GET /files/metadata?path=...` | Read the current file revision and metadata. |
 | `GET /files/search` | Same [filters](file-api.md#search) as agent search. Omit `q` for recent files. |
 | `POST /files/reindex` | [Index one legacy file](operations.md#search-backfill) or repair a specific `path`. No body. |
 | `GET /files/content?path=...` | Download current bytes. |
 | `PUT /files/content?path=...` | Create or explicitly confirm a replacement. |
 | `DELETE /files/content?path=...` | Confirm an exact-revision soft delete. |
-| `GET /files/revisions?path=...` | List retained revisions and restore deadlines. |
+| `GET /files/revisions?path=...` | List [numbered versions](file-api.md) newest first with byte deltas and restore deadlines. |
 | `GET /files/revisions/:id/content` | Download retained bytes. |
 | `POST /files/restore` | Restore a retained revision with a current-path condition. |
 | `GET /secrets` | Page all secret metadata, including disabled entries and granted agents. |

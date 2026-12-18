@@ -89,24 +89,43 @@ export async function readablePaths(c: Context, paths: string[]) {
 
 export async function revisions(c: Context, p: string, limit = 50, cursor?: string) {
  requireOwner(c); path(p); pageLimit(limit);
- let created = Number.MAX_SAFE_INTEGER, after = '';
+ let before = Number.MAX_SAFE_INTEGER;
  if (cursor) {
   try {
    assert(cursor.length <= 8192, 'invalid_cursor');
    const envelope = JSON.parse(new TextDecoder().decode(unbase64(cursor)));
    const value = JSON.parse(await open(c.env, 'files.revisions.cursor', p, 1, envelope.cipher, envelope.nonce, envelope.keyVersion));
-   assert(Number.isSafeInteger(value.created) && typeof value.after === 'string', 'invalid_cursor');
-   created = value.created; after = value.after;
+   assert(Number.isSafeInteger(value.before) && value.before > 0, 'invalid_cursor');
+   before = value.before;
   } catch { assert(false, 'invalid_cursor'); }
  }
- const rows = await all(c, `SELECT r.id AS revision,r.hash,r.length,r.media_type,r.author_kind,r.agent_id,r.token_id,
-  r.created_at,r.retain_until AS restore_deadline,(r.id=f.current_revision_id AND f.deleted_at IS NULL) AS current
-  FROM file_revisions r JOIN files f ON f.id=r.file_id WHERE f.path=? AND r.uploaded=1 AND r.published_at IS NOT NULL
-  AND (r.retain_until IS NULL OR r.retain_until>${NOW}) AND (r.created_at<? OR (r.created_at=? AND r.id<?))
-  ORDER BY r.created_at DESC,r.id DESC LIMIT ?`, p, created, created, after, limit + 1);
+ // A publication and its audit event commit together. The event sequence breaks
+ // ties, skips staged writes, and survives expiry of the previous R2 object.
+ // Older imported revisions can predate publication events.
+ const rows = await all(c, `WITH publications AS (
+  SELECT 1 AS recorded, id AS sequence, json_extract(metadata,'$.revision') AS revision,
+   json_extract(metadata,'$.length') AS size, operation='file.restore' AS restored
+  FROM audit_events WHERE target=? AND ((operation='file.write' AND result='written')
+   OR (operation='file.restore' AND result='restored'))
+  UNION ALL
+  SELECT 0, r.rowid, r.id, r.length, 0 FROM file_revisions r JOIN files f ON f.id=r.file_id
+  WHERE f.path=? AND r.published_at IS NOT NULL AND NOT EXISTS (
+   SELECT 1 FROM audit_events e WHERE e.action_id=r.action_id AND e.result IN ('written','restored'))
+ ), numbered AS (
+  SELECT revision, restored, row_number() OVER w AS version, size-lag(size,1,0) OVER w AS delta
+  FROM publications WINDOW w AS (ORDER BY recorded, sequence)
+ ), retained AS (
+  SELECT n.*, count(*) OVER () AS total, r.hash,r.length,r.media_type,r.author_kind,r.agent_id,r.token_id,g.name AS agent_name,
+   r.created_at,r.published_at,r.retain_until AS restore_deadline,(r.id=f.current_revision_id AND f.deleted_at IS NULL) AS current
+  FROM numbered n JOIN file_revisions r ON r.id=n.revision JOIN files f ON f.id=r.file_id
+  LEFT JOIN agents g ON g.id=r.agent_id WHERE f.path=? AND r.uploaded=1 AND r.published_at IS NOT NULL
+  AND (r.retain_until IS NULL OR r.retain_until>${NOW})
+ )
+ SELECT * FROM retained WHERE version<? ORDER BY version DESC LIMIT ?`,
+ p, p, p, before, limit + 1);
  const last = rows[limit - 1];
  const next = rows.length > limit ? base64(new TextEncoder().encode(JSON.stringify(await seal(c.env, 'files.revisions.cursor', p, 1,
-  canonical({created: last.created_at, after: last.revision}))))) : null;
+  canonical({before: last.version}))))) : null;
  await audit(c, 'file.revisions', p, 'allow', 'listed');
  return {revisions: rows.slice(0, limit), cursor: next};
 }

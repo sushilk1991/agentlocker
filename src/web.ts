@@ -10,7 +10,9 @@ export async function staticAsset(request: Request, env: Env) {
  const nonce = btoa(crypto.randomUUID());
  const headers = {
   'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
-  'content-security-policy': `default-src 'none'; script-src 'self'; style-src 'self' 'nonce-${nonce}'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+  // PDF.js runs a bundled module worker. Only the image element can load an
+  // off-site resource, after the owner chooses a Markdown image.
+  'content-security-policy': `default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'nonce-${nonce}'; connect-src 'self'; img-src 'self' blob: https:; font-src 'self' blob:; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
  };
  if (url.origin !== env.PUBLIC_ORIGIN) return new Response('Unexpected origin', {status: 403, headers});
  if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method not allowed', {status: 405, headers: {...headers, allow: 'GET, HEAD'}});

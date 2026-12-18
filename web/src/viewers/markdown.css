@@ -1,0 +1,80 @@
+.markdown-view { container-type: inline-size; }
+.markdown-layout { display: flex; flex-direction: column; gap: 16px; }
+.markdown-outline {
+ display: flex; flex-direction: row; align-items: flex-start; gap: 8px;
+ font-size: var(--text-ui); color: var(--muted); min-width: 0;
+}
+.markdown-outline button {
+ flex: none; overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; padding: 4px 8px;
+ text-align: start; border-radius: 4px; min-height: 28px;
+}
+.markdown-outline > button { white-space: nowrap; font-weight: 500; color: var(--foreground); padding-inline-start: 0; }
+.markdown-outline button:hover { background: var(--wash); color: var(--foreground); }
+.markdown-outline button:focus-visible { outline-offset: -2px; }
+.markdown-outline > div { display: flex; min-width: 0; overflow: auto; white-space: nowrap; }
+@container (min-width: 560px) {
+ .markdown-layout { flex-direction: row-reverse; align-items: flex-start; gap: 24px; }
+ .markdown-outline { flex: none; position: sticky; top: 24px; flex-direction: column; max-height: calc(100dvh - 48px); gap: 4px; }
+ .markdown-outline > div {
+  width: 132px; flex-direction: column; white-space: normal; border-left: 1px solid var(--border);
+  padding-inline-start: 4px;
+ }
+}
+@media (pointer: coarse) { .markdown-outline button, .load-image { min-height: 44px; min-width: 44px; } }
+.markdown-body {
+ min-width: 0; width: 100%; max-width: 720px; margin: 0 auto;
+ font-size: var(--text-read); line-height: 26px; overflow-wrap: break-word;
+ /* KaTeX caps positive sizes only. Negative kerns and nested raises can move
+    agent-written text over the file list or reader header. Clip it here. */
+ contain: paint; overflow-clip-margin: 4px;
+}
+.markdown-body p { color: inherit; }
+.markdown-body > * + *, .markdown-body blockquote > * + * { margin-top: 16px; }
+.markdown-body :is(h1,h2,h3,h4,h5,h6) { font-weight: 600; font-size: var(--text-heading); line-height: 24px; scroll-margin-block: 24px; }
+.markdown-body :is(h1,h2,h3,h4,h5,h6):not(:first-child) { margin-top: 32px; }
+.markdown-body h1 { font-size: var(--text-title-lg); line-height: 32px; }
+.markdown-body h2 { font-size: var(--text-title); line-height: 28px; }
+.markdown-body :is(h1,h2,h3,h4,h5,h6) + * { margin-top: 8px; }
+.markdown-body h4 { margin-bottom: 0; }
+.markdown-body a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.markdown-body img { max-width: 100%; height: auto; }
+.markdown-body .load-image { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: var(--text-ui); text-align: start; border: 1px solid var(--border); border-radius: 6px; }
+.markdown-body .load-image:hover { background: var(--wash); }
+.markdown-body hr { border-color: var(--border); }
+.markdown-body ul { list-style: disc; }
+.markdown-body ol { list-style: decimal; }
+.markdown-body :is(ul,ol) { padding-inline-start: 24px; }
+.markdown-body li.task-list-item { list-style: none; }
+.markdown-body input[type=checkbox] { margin-inline: -24px 4px; width: 16px; height: 16px; vertical-align: -2px; }
+.markdown-body blockquote { color: var(--muted); border-left: 2px solid var(--border-strong); padding-left: 16px; }
+.markdown-body code { font: .93em/1.6 var(--mono); }
+.markdown-body :not(pre) > code { background: var(--wash); padding: 2px 4px; border-radius: 4px; }
+.markdown-body pre { font-size: var(--text-ui); padding: 16px; margin-bottom: 0; white-space: pre; overflow: auto; }
+.markdown-body pre:first-child { margin-top: 0; }
+.markdown-body :is(.hljs-keyword,.hljs-title,.hljs-attr,.hljs-selector-tag) { font-weight: 600; }
+.markdown-body :is(.hljs-string,.hljs-literal,.hljs-number,.hljs-regexp) { color: var(--warning); }
+.markdown-body :is(.hljs-comment,.hljs-meta) { color: var(--muted); font-style: italic; }
+.markdown-table { overflow: auto; border-radius: 6px; border: 1px solid var(--border); }
+.markdown-table table { width: 100%; font-size: var(--text-ui); line-height: 20px; text-align: start; }
+.markdown-table th { text-align: inherit; font-weight: 500; background: var(--background); }
+.markdown-table :is(th,td) { padding: 8px 12px; overflow-wrap: normal; }
+.markdown-table td { border-top: 1px solid var(--border); }
+.markdown-body .katex { font-size: 1.08em; }
+.markdown-body .katex-display { overflow-x: auto; overflow-y: hidden; padding: 8px 0; }
+.markdown-diagram { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-height: 104px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 12px; }
+.markdown-body .diagram-error { color: var(--muted); font-size: var(--text-ui); }
+@media print {
+ :root:has(.markdown-body) { background: white; color-scheme: light; }
+ body:has(.markdown-body) :is(.workspace, .workspace-content, .page, .drive, #reader, .reader-content, .markdown-view, .markdown-layout) {
+  display: block; margin: 0; padding: 0; width: auto; max-width: none; height: auto; min-height: 0; overflow: visible;
+  border: 0; background: white; container-type: normal;
+ }
+ body:has(.markdown-body) :is(#root, .workspace, .workspace-content, .page, .drive, #reader, .reader-content, .editor, .markdown-layout) > :not(:has(.markdown-body), .markdown-body),
+ body:has(.markdown-body) [data-sonner-toaster] { display: none !important; }
+ .markdown-body { width: auto; max-width: none; contain: none; color: black; --foreground: black; --muted: #444; --background: white; --accent: black; --wash: white; --warning: black; }
+ .markdown-body :is(h1,h2,h3,h4,h5,h6) { break-after: avoid; }
+ .markdown-body :is(pre,blockquote,tr,img) { break-inside: avoid; }
+ .markdown-body pre { white-space: pre-wrap; }
+ .markdown-body :is(.markdown-table, pre, .katex-display, .markdown-diagram) { overflow: visible; }
+ .markdown-body .load-image { display: none; }
+}

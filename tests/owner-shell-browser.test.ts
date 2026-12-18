@@ -84,8 +84,9 @@ describe.each(browserMatrix)('Owner shell and screenshot gallery at $width px in
   await nav('Files'); await page.getByRole('button', {name: 'Open /work/'}).click();
   await ui(page.locator('#file-list .file-row')).toHaveCount(2); await shot('files');
   await page.getByRole('button', {name: 'Open /work/project-notes.txt'}).click();
-  await page.getByRole('button', {name: 'Revisions and restore', exact: true}).click();
-  await ui(page.locator('#file-history')).toContainText('Restore deadline:'); await shot('file-history');
+  await page.getByRole('button', {name: /versions?/i}).click();
+  await ui(page.locator('#file-history .version-row').first()).toContainText('Current'); await shot('file-history');
+  if (width === 390) await page.getByRole('button', {name: 'Back to folder'}).click();
   await nav('Keys'); await ui(page.locator('#secret-list')).toContainText('mail-service'); await shot('keys');
   await nav('Policy'); await ui(page.locator('#policy-version')).toContainText('Mandatory approvals');
   await page.getByRole('button', {name: 'Add rule', exact: true}).click(); await page.locator('#policy-rules').getByLabel('Folder prefix').last().fill('/work/private/'); await shot('policy');

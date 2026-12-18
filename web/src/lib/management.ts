@@ -6,7 +6,7 @@ import { visibleText } from './review';
 export const stamp = (value: number | null) => value ? new Date(value).toLocaleString() : 'None';
 export const author = (file: {author_kind: string | null; agent_id: string | null; token_id: string | null}) => file.author_kind === 'owner' ? 'Owner' : `Agent ${file.agent_id ?? 'unknown'} · token ${file.token_id ?? 'unknown'}`;
 export function saveDownload(blob: Blob, name: string) {
- // All content, including uploaded HTML, stays an attachment. Never preview it.
+ // Keep downloads, including uploaded HTML, as byte-for-byte attachments.
  const url = URL.createObjectURL(new Blob([blob], {type: 'application/octet-stream'}));
  const link = document.createElement('a'); link.href = url; link.download = name; link.click();
  setTimeout(() => URL.revokeObjectURL(url), 1000);

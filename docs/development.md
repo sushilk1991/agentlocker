@@ -142,6 +142,16 @@ nonce from the HTML response. CSP permits neither inline scripts nor arbitrary
 inline styles. The Vite Sonner transform fails if its expected integration point
 changes during a dependency upgrade.
 
+Vite loads rich viewers on demand. It bundles the PDF worker, PDF resources,
+KaTeX fonts, syntax highlighter and Mermaid locally. Keep the HTML sandbox
+scriptless. Test untrusted content against the production CSP, including
+network requests made while a document is being parsed.
+
+Run `npm run screenshots:phase1-viewers` to regenerate the
+[Files gallery](screenshots/phase1-viewers/) with local fixtures. It captures
+Markdown, PDF, CSV, JSON and version comparison at 1280 and 390 pixels in
+both themes.
+
 Browser tests build production assets once before using real Miniflare static
 assets, D1, and R2. All owner screens run at 1280 and 390 pixels. Checks cover complete approval
 review, task tokens, grant expiry and conflicts, file versions and restore, key
