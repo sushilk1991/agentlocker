@@ -67,7 +67,7 @@ describe('bearer authentication', () => {
  it('checks disabled and revoked agents without caching', async () => {
   const owner = f.context(), a = await createAgent(owner, 'disabled-agent');
   const t = await issueToken(owner, a.id, 'task');
-  await expect(authenticate(owner, bearer(t.token), false)).rejects.toMatchObject({code: 'unauthorized'});
+  await expect(authenticate(owner, bearer(t.token), false)).rejects.toMatchObject({code: 'agent_disabled',status:403});
   await setAgentStatus(owner, a.id, 'enabled');
   await expect(authenticate(owner, bearer(t.token), false)).resolves.toHaveProperty('agentId', a.id);
   await setAgentStatus(owner, a.id, 'revoked');

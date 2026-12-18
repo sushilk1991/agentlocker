@@ -1,7 +1,7 @@
 # File API
 
-File storage uses private R2 bytes and revision metadata in D1. Agent deletes,
-replacements, and rule-gated requests wait for review in the owner web app.
+File storage uses private R2 bytes and revision metadata in D1. Each write
+creates a revision. Only rule-gated file requests wait for owner review.
 Approval starts execution, with scheduled dispatch as a fallback. See
 [approvals and proxy](approvals-and-proxy.md) for decisions and action states.
 
@@ -13,6 +13,10 @@ Responses are private and use `Cache-Control: no-store`.
 
 - `GET /files?prefix=/notes/&limit=50`: list readable files. Follow `cursor` for
   another page. The maximum page size is 100. Owner listings include tombstones.
+- `GET /files/search?prefix=/notes/&q=plan` or `GET /files?prefix=/notes/&q=plan`
+  searches readable paths and plain text or Markdown. A page scans up to eight
+  readable files. Follow the cursor even if no matches appear. No totals are
+  returned. A file that needs read approval contributes no body matches.
 - `GET /files/metadata?path=/notes/a.txt`: get the current revision, SHA-256 hash,
   byte length, media type, author, and modification time.
 - `GET /files/content?path=/notes/a.txt`: download the current bytes. The response
@@ -30,11 +34,14 @@ are rejected. Prefix matching respects folder boundaries.
 
 To create, send `If-None-Match: *`. To replace or delete, send
 `If-Match: "<revision>"`. A blind write is rejected. A tombstone still occupies its
-path; restore it as owner. Agents can read only current files. Unknown and
-ungranted files return the same `not_found_or_not_allowed` error.
+path; restore it as owner. Agents can read only current files. The server
+checks permission before looking up a file. Unshared, blocked and locked paths
+return 403 `access_denied` even if missing. A permitted read of a missing file
+returns 404 `not_found`. An exact create conflict can reveal that the guessed
+path is in use. Lists and search include only files with current read access.
 
 A successful write returns an action with `status: "succeeded"` and
-`result_revision`. Agent replacements and deletes return HTTP 202 with `pending`,
+`result_revision`. File requests gated by owner rules return HTTP 202 with `pending`,
 `id`, `approval_id`, and `expires_at`. The request has made no visible file change.
 Poll `GET /api/v1/actions/<id>` to read its state. Polling never executes it.
 Owner rules can also make list, metadata, read, and new-write requests pending.

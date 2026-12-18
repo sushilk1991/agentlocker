@@ -9,7 +9,7 @@ let sends=0;
 const request=(route:string,owner=false,method='GET',input?:unknown,headers:Record<string,string>={})=>f.runtime.dispatchFetch(
  `https://locker.example.com/api/v1/${owner?'owner/':''}${route}`,{method,
   headers:{authorization:`Bearer ${owner?f.env.OWNER_TOKEN:agent.t.token}`,
-   ...(input===undefined?{}:{'content-type':'application/json','idempotency-key':key()}),...headers},
+   ...(input===undefined?{}:{'content-type':'application/json','content-length':String(Buffer.byteLength(JSON.stringify(input))),'idempotency-key':key()}),...headers},
   body:input===undefined?undefined:JSON.stringify(input),
  });
 const read=async(route:string,owner=false)=>{
@@ -37,14 +37,14 @@ async function terminal(id:string) {
 beforeAll(async()=>{
  f=await database(true,true,async()=>{sends++;return new RuntimeResponse('response '+CANARY,{status:201});});
  agent=await setupAgent(f);other=await setupAgent(f);
- await f.db.prepare("UPDATE folder_grants SET prefix='/other/' WHERE agent_id=?").bind(other.a.id).run();
+ await f.db.prepare("UPDATE access_rules SET resource='/other/' WHERE agent_id=?").bind(other.a.id).run();
 });
 afterAll(async()=>{await f?.runtime.dispose();});
 
 describe('HTTP identity and agent lists',()=>{
  it('returns only authenticated identity and live grants, with HTTP and MCP parity',async()=>{
   // An expired grant must not appear as effective access.
-  await f.db.prepare(`INSERT INTO folder_grants VALUES(?,?,'/expired/',1,1,1,1,1,0)`).bind(key(),agent.a.id).run();
+  await f.db.prepare(`INSERT INTO access_rules VALUES(?,?,'/expired/','allow',1,1,1,1,'owner',1,0)`).bind(key(),agent.a.id).run();
   const identity=await read('whoami');
   expect(identity).toMatchObject({agent:{id:agent.a.id,name:agent.a.name},token:{id:agent.t.id,expires_at:agent.t.expires_at},
    grants:{folders:[{prefix:'/mine/',read:1,write:1,delete:1}],secrets:[{id:agent.secret!.id,name:agent.secret!.name}]}});
@@ -75,9 +75,9 @@ describe('HTTP identity and agent lists',()=>{
   for(const q of ['limit=101','limit=0','limit=1.5','cursor=bad','cursor=','limit=1&limit=2','agent_id='+other.a.id])expect((await request('actions?'+q)).status).toBe(400);
   for(const suffix of ['','/result'])expect((await request('actions/hidden-action'+suffix)).status).toBe(404);
   // Removing all grants conceals targets and does not leave a cursor or count.
-  await f.db.prepare('UPDATE folder_grants SET write=0 WHERE agent_id=?').bind(agent.a.id).run();
+  await f.db.prepare('UPDATE access_rules SET write=0 WHERE agent_id=?').bind(agent.a.id).run();
   try {expect(await read('actions')).toMatchObject({actions:[],cursor:null});}
-  finally {await f.db.prepare('UPDATE folder_grants SET write=1 WHERE agent_id=?').bind(agent.a.id).run();}
+  finally {await f.db.prepare('UPDATE access_rules SET write=1 WHERE agent_id=?').bind(agent.a.id).run();}
  });
  it('pages only granted secret metadata and conceals owner grant attribution',async()=>{
   const created=await request('secrets',true,'POST',{name:'z-http-secret',value:CANARY,hosts:['api.example.com'],injection_header:'Authorization',scheme:'bearer'});
@@ -104,7 +104,7 @@ describe('owner policy and settings routes',()=>{
   const review=await read('approvals/'+ready.approval_id,true);
   // Leave one approved action unclaimed, rather than dispatching through HTTP.
   await decideApproval(f.context(),ready.approval_id,review.digest,'approve');
-  const current=await policy();expect(current.mandatory).toEqual(['file.delete','file.replace','proxy.request']);
+  const current=await policy();expect(current.mandatory).toEqual(['proxy.request']);
   const rules=[{operation:'file.read',prefix:'/mine/'},{operation:'secrets.list',secret_id:agent.secret!.id}];
   const idempotency=key(),body={expected_version:current.version,rules};
   const changed=await request('policy',true,'PUT',body,{'idempotency-key':idempotency});expect(changed.status).toBe(200);
@@ -118,7 +118,7 @@ describe('owner policy and settings routes',()=>{
   expect((await request('policy',true,'PUT',body,{'idempotency-key':idempotency})).status).toBe(200);
   expect((await request('policy',true,'PUT',{...body,rules:[]},{'idempotency-key':idempotency})).status).toBe(409);
   expect((await request('policy',true,'PUT',body)).status).toBe(409);
-  for(const rules of [[{operation:'file.delete'}],[{operation:'proxy.request',approval:false}],[{operation:'file.read',prefix:'/mine',secret_id:null}],
+  for(const rules of [[{operation:'file.delete',prefix:'/bad'}],[{operation:'proxy.request',approval:false}],[{operation:'file.read',prefix:'/mine',secret_id:null}],
    [{operation:'secrets.list',secret_id:'missing'}],[{operation:'file.read',prefix:'/mine/'},{operation:'file.read',prefix:'/mine/'}]]) {
    expect((await request('policy',true,'PUT',{expected_version:updated.version,rules})).status).toBe(400);
   }
@@ -132,9 +132,14 @@ describe('owner policy and settings routes',()=>{
   const decision=await request('approvals/'+gatedAction.approval_id+'/decision',true,'POST',{digest:gatedReview.digest,decision:'approve'});
   expect(decision.status).toBe(200);expect((await terminal(gatedAction.id)).status).toBe('succeeded');
   expect((await read('actions/'+gatedAction.id+'/result')).secrets).toHaveLength(1);
-  // Removing all additional rules leaves the built-in send/delete gates in place.
+  // Removing all additional rules leaves only the built-in send gate in place.
   expect((await request('policy',true,'PUT',{expected_version:updated.version,rules:[]})).status).toBe(200);
   expect((await send()).status).toBe('pending');expect(sends).toBe(before);
+  const immediate=await upload('/mine/free-delete');
+  const removed=await request('files/content?path=/mine/free-delete',false,'DELETE',undefined,{'if-match':`"${immediate.result_revision}"`,'idempotency-key':key()});
+  expect((await removed.json<any>()).status).toBe('succeeded');
+  const destructive=['file.delete','file.replace'].map(operation=>({operation,prefix:'/mine/'}));
+  expect((await request('policy',true,'PUT',{expected_version:(await policy()).version,rules:destructive})).status).toBe(200);
   const created=await upload('/mine/mandatory-delete');
   const deletion=await request('files/content?path=/mine/mandatory-delete',false,'DELETE',undefined,{'if-match':`"${created.result_revision}"`,'idempotency-key':key()});
   expect((await deletion.json<any>()).status).toBe('pending');

@@ -51,6 +51,7 @@ Use the CLI or SDK for routine transfers and waits.
 | --- | --- |
 | `GET /whoami` | Read your identity, token expiry, and effective grants. |
 | `GET /files?prefix=/notes/&limit=50` | List readable current files; follow `cursor`. |
+| `GET /files/search?prefix=/notes/&q=plan` | Search readable paths, plain text and Markdown. Equivalent to `GET /files` with `q`. |
 | `GET /files/metadata?path=/notes/hello.txt` | Read revision, hash, size, and author. |
 | `GET /files/content?path=/notes/hello.txt` | Read complete bytes and the revision ETag. |
 | `PUT /files/content?path=/notes/hello.txt` | Create or submit a replacement. |
@@ -77,10 +78,19 @@ allowed hosts, limits, and complete approval decisions. The
 ## Identity and list responses
 
 `whoami` returns `agent: {id, name}`, `token: {id, expires_at}`, and
-`grants: {folders, secrets}`. Grants exclude expired entries and disabled secrets.
-Folder permissions add together. A narrow grant does not cancel a broader one.
+`grants: {folders, files, secrets}`. Folder entries use `prefix`. Exact file
+entries use `path`. Allows on blocked or locked resources and expired entries
+are omitted. A visible folder can still contain blocked paths. Permissions
+add together, and every matching block or lock wins. Keys must be enabled
+for secret discovery. Disabled secrets are omitted.
 Secret grants permit use through the proxy. Identity never returns a credential,
 token hash, or ungranted secret. MCP `locker_identity` uses this same service.
+
+Listings can start at any unblocked parent of a read allow. The SQL query
+filters each file before pagination. Search accepts 1–128 characters in `q`.
+It examines at most eight readable files per page. Follow the cursor even on
+an empty page. Search skips the contents of files that require read approval.
+See [file search](file-api.md#current-files) for supported text formats.
 
 File, secret, and action lists return their named array and `cursor`. The default
 page has 50 entries. `limit` accepts 1–100. A null cursor ends the list. Pass a
@@ -121,7 +131,10 @@ an agent on agent routes. Owner responses never reveal a saved provider value.
 | `POST /agents/:id/tokens` | Issue a task token; return its value once. |
 | `DELETE /agents/:id/tokens/:tokenId` | Revoke a token and waiting work. |
 | `GET /agents/:id/grants` | Read explicit and effective grants. |
-| `PUT /agents/:id/grants` | Replace grants with `expected_version`. |
+| `PUT /agents/:id/grants` | Replace folder allows and key grants with `expected_version`. Keep blocks, locks and exact file rules. |
+| `GET /agents/:id/access` | Inspect this agent’s explicit file and folder rules. |
+| `GET /access?resource=/notes/` | Read Share rows, inherited access, lock, review state and version. |
+| `PUT /access` | Save a versioned Share edit. |
 | `GET /policy` | Read additional rules, mandatory gates, and version. |
 | `PUT /policy` | Replace additional rules with `expected_version`. |
 | `GET /files` | Browse current files and tombstones; accepts `prefix`, `limit`, `cursor`. |
@@ -155,6 +168,30 @@ newest event ID. Use `limit` and the returned `next_cursor` to read older events
 Action and result reads never dispatch a send. The normal result expiry still
 applies to owner investigation.
 
+## Share a file or folder
+
+Use the owner routes under `/api/v1/owner`. End a folder path with `/`.
+A file path is exact. Read the share state first. PUT accepts the returned
+`version` as `expectedVersion` and requires an `Idempotency-Key`. For example,
+share a folder with one agent and require review for destructive changes.
+
+```json
+{"resource":"/notes/","expectedVersion":7,"changes":[{"agentId":"<agent-id>","level":"edit"}],"askBeforeDestructive":true}
+```
+
+Send only the rows being changed, up to 100 distinct agents. A `read` rule
+allows reading. An `edit` rule allows reading, writing and deleting. Either
+may include an optional future `expiresAt` in epoch milliseconds. Use `blocked`
+to deny every permission. Use `none` to remove the direct rule and inherit.
+The response can show `custom` for legacy permission combinations. Preserve
+them by omitting the row. Owner edits can target paths before a file exists.
+
+Only folders accept `askBeforeDestructive`. Only files accept `locked`.
+A lock blocks every agent, including future agents, until unlocked. Removing
+a lock preserves the underlying rules. A successful PUT returns the new
+configuration version. Reload the sheet after a 409 conflict. Changes, audit
+events and invalidation commit together.
+
 ## Policy and settings updates
 
 Both endpoints use the deployment's shared configuration version. Read the
@@ -166,7 +203,7 @@ all pending and ready actions. They leave terminal outcomes intact.
 
 Policy PUT accepts only `expected_version` and `rules`. Each rule has an
 `operation` and optional scope. Operations are `file.read`, `file.write`,
-`files.list`, and `secrets.list`. File rules may have a canonical folder `prefix`.
+`file.replace`, `file.delete`, `files.list`, and `secrets.list`. File rules may have a canonical folder `prefix`.
 Secret-list rules may have a `secret_id`. Omit scope or use null for all targets.
 Do not send the generated rule IDs, versions, or timestamps from GET. Duplicate
 rules, unknown fields, invalid prefixes, and unknown secret IDs are rejected.
@@ -178,16 +215,18 @@ you just read. Send the owner bearer token and a fresh idempotency key.
 {"expected_version":7,"rules":[{"operation":"file.read","prefix":"/notes/"}]}
 ```
 
-The response's `mandatory` list names `file.delete`, `file.replace`, and
-`proxy.request`. These built-in gates always apply to agents, including GET and
-HEAD sends. `file.replace` labels the replacement case of `file.write`.
-`rules: []` removes only additional rules. No rule can turn approval off or
-override a missing grant.
+Only `proxy.request` is mandatory, including GET and HEAD sends.
+`file.write` covers creates and replacements. `file.replace` covers overwrites
+only. Matching review rules add together. New lockers have no file gates.
+Upgrades preserve delete and replacement review at `/`. Sending `rules: []`
+removes all optional rules, including the migrated gates. Approval cannot
+override access denial.
 
 Settings PATCH accepts `expected_version` and one or more of these fields:
 
 | Field | Accepted value |
 | --- | --- |
+| `keys_enabled` | Boolean. Off by default. When off, key discovery, saving and proxy submission return 404 `feature_disabled`. |
 | `approval_ttl` | Integer milliseconds, 60,000–3,600,000. Applies to new approvals. |
 | `quota_bytes` | Positive safe integer. Counts current, retained, and staged bytes. |
 | `retention_ms` | Safe integer milliseconds, at least seven days. Applies to later file changes. |
@@ -213,8 +252,8 @@ and result revision. Unfinished submissions return HTTP 202 and
 `Retry-After: 2`. Pending submissions include `id`, `approval_id`, and `expires_at`.
 Terminal retries return HTTP 200 with the saved state. Polling never dispatches.
 
-Review takes place in the owner web app. Agent replacements, deletes, and all
-proxy methods need approval. Rules can also gate reads and new files. A gated
+Review takes place in the owner web app. File changes need approval
+only under matching rules. Every proxy send needs approval. A gated
 read returns an action instead of content; fetch its retained result after
 success. Results expire after 24 hours and still require current permission.
 
@@ -226,7 +265,9 @@ its own `upstream_status`, separate from the locker's HTTP status.
 
 Errors are JSON with `request_id` and `error: { code, message }`. Save the request
 ID when investigating a failure. Common cases include 401 for an invalid token,
-404 `not_found_or_not_allowed`, 409 for stale versions or changed idempotency
+403 `agent_disabled` for a disabled agent, 403 `access_denied` for a path outside
+current permissions, 404 `not_found` for a permitted but missing file,
+404 `not_found_or_not_allowed` for private keys and actions, 409 for stale versions or changed idempotency
 input, 410 for expired results, 413 for oversized input, and 429 for quota or rate
 limits. Respect `Retry-After` when present. An unavailable schema or configuration
 keeps protected routes closed with 503.

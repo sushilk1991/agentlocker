@@ -20,8 +20,7 @@ async function check(name: string, work: () => Promise<void>) {
   }
 }
 
-async function smoke() {
-  const origin = process.env.AGENTLOCKER_URL, ownerToken = process.env.AGENTLOCKER_OWNER_TOKEN;
+async function smoke(origin?: string, ownerToken?: string) {
   requireCheck(origin && ownerToken);
   const url = new URL(origin!);
   requireCheck(url.origin === origin && (url.protocol === 'https:' ||
@@ -145,7 +144,7 @@ async function smoke() {
     });
     await check('cross-agent read refused', async () => {
       const response = await http('/api/v1/files/content?path=' + encodeURIComponent(path), second.token);
-      requireCheck(response.status === 404 && (await response.json() as any).error.code === 'not_found_or_not_allowed');
+      requireCheck(response.status === 403 && (await response.json() as any).error.code === 'access_denied');
     });
     let client: Client;
     await check('official MCP initialize, tools/list, binary read', async () => {
@@ -247,11 +246,28 @@ async function smoke() {
   }
 }
 
+// Opt in to the advanced scenarios only inside a disposable local locker.
+async function localSmoke() {
+  const { database, askEverywhere } = await import('../tests/helpers.ts');
+  const { freePort } = await import('./mcp-test-runtime.ts');
+  const origin = 'http://127.0.0.1:' + await freePort();
+  const fixture = await database(true, true, undefined, origin);
+  try {
+    await askEverywhere(fixture.db);
+    await smoke(origin, fixture.env.OWNER_TOKEN);
+  } finally {
+    await fixture.runtime.dispose();
+  }
+}
+
+const local = process.argv.includes('--local');
 try {
-  await smoke();
-  console.log(`Smoke passed (${passed} checks). run=${run} app=0.1.0 schema=4`);
+  if (local) await localSmoke();
+  else await smoke(process.env.AGENTLOCKER_URL, process.env.AGENTLOCKER_OWNER_TOKEN);
+  console.log(`Smoke passed (${passed} checks). run=${run} app=0.1.0 schema=5`);
 } catch {
-  if (!failed) console.error('FAIL smoke configuration or connection. Set AGENTLOCKER_URL to the exact origin and AGENTLOCKER_OWNER_TOKEN through the environment.');
+  if (!failed && local) console.error('FAIL local smoke fixture. Run npm run web:build first.');
+  if (!failed && !local) console.error('FAIL smoke configuration or connection. Set AGENTLOCKER_URL to the exact origin and AGENTLOCKER_OWNER_TOKEN through the environment.');
   console.error(`Smoke failed. run=${run}; inspect the request IDs in the owner audit log. No credentials are printed.`);
   process.exitCode = 1;
 }

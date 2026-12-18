@@ -1,3 +1,4 @@
+import { requireKeys } from './auth';
 import { audit, auditStatement } from './audit';
 import { actionSummary, authoritySQL } from './action-records';
 import { DAY, idempotencyKey } from './file-actions';
@@ -7,6 +8,7 @@ import { secretHosts, selectedSecret } from './secrets';
 import { assert, Context, LIMITS, NOW, one, opaqueId, Row, settings, statement } from './types';
 
 export async function submitProxy(c: Context, request: any, key: string) {
+ await requireKeys(c);
  const secret=await selectedSecret(c,request?.secret); idempotencyKey(key);
  // Owner sends also go through review; the owner decision is explicit authority.
  const normalized=proxyInput(request,secret,await secretHosts(c,secret.id),c.env.PUBLIC_ORIGIN);
@@ -29,7 +31,7 @@ export async function submitProxy(c: Context, request: any, key: string) {
    statement(c,`DELETE FROM idempotency_keys WHERE identity=? AND caller_key=? AND expires_at<=${NOW}`,identity,key),
    statement(c,`INSERT INTO idempotency_keys VALUES(?,?,?,?,${NOW},${NOW}+?)`,identity,key,submission,id,7*DAY),
    statement(c,`INSERT INTO actions(id,agent_id,token_id,request_id,operation,target,digest,submission_digest,input_cipher,input_nonce,key_version,config_version,secret_id,secret_version,status,approval_id,created_at,updated_at,expires_at)
-    SELECT ?,?,?,?,'proxy.request',?,?,?,?,?,?,?,?,?,'pending',?,${NOW},${NOW},${NOW}+? FROM settings WHERE id=1 AND setup_complete=1 AND maintenance=0 AND config_version=?`,
+    SELECT ?,?,?,?,'proxy.request',?,?,?,?,?,?,?,?,?,'pending',?,${NOW},${NOW},${NOW}+? FROM settings WHERE id=1 AND setup_complete=1 AND maintenance=0 AND keys_enabled=1 AND config_version=?`,
     id,c.actor.agentId,c.actor.tokenId,c.requestId,secret.id,digest,submission,encrypted.cipher,encrypted.nonce,encrypted.keyVersion,s.config_version,secret.id,secret.version,approval,s.approval_ttl,s.config_version),
    ...changedOne(c),
    statement(c,`INSERT INTO approvals(id,action_id,state,created_at,expires_at) SELECT ?,id,'pending',created_at,expires_at FROM actions WHERE id=?`,approval,id),

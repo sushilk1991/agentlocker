@@ -58,7 +58,7 @@ if (done.status === 'succeeded') {
 
 `files.write` also accepts ArrayBuffer, Blob, or ReadableStream<Uint8Array>.
 Use `{ expected_revision: '<revision>', ... }` instead of `create_only` for a
-replacement. Replacements and exact-revision deletes need approval. HTTP file
+replacement. Folder rules can gate replacements and exact-revision deletes. HTTP file
 transfers allow 10 MiB and do not use base64. Buffered oversize input is rejected
 locally; the server bounds streamed input. Downloads are consumed once. Cancel
 `download.body` if you will not read it. Timeout covers response consumption too.
@@ -70,7 +70,7 @@ The client exposes these methods:
 | Method | Arguments |
 | --- | --- |
 | `identity` | optional call options |
-| `files.list` | prefix, optional page, optional call options |
+| `files.list` | prefix, optional page (including search text `q`), optional call options |
 | `files.metadata` / `files.read` | exact path, optional call options |
 | `files.write` | exact path, bytes/stream, required write options |
 | `files.delete` | exact path, expected revision, required mutation options |

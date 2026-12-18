@@ -8,8 +8,8 @@ Use the sidebar on desktop. On a phone, Open navigation shows the same screens.
 Choosing a screen closes the menu. Escape closes it and returns focus to the
 menu button. Keyboard users can use Skip to content to reach the main screen.
 The active screen appears in the navigation and at the top of the page.
-The Approvals badge shows the pending count. Refresh requests the latest
-activity. The count and last successful refresh remain visible on every screen.
+Files opens first. Activity → Needs you opens waiting requests. Refresh
+requests the latest activity. Failed refreshes show a stale-data warning.
 
 The theme follows your system by default. Its light or dark preference is saved
 in browser storage. Tokens, review data, and secret values are not saved there.
@@ -27,21 +27,25 @@ Open your deployment URL. Sign in with the owner token set as a Worker secret. T
 
 Before first use, confirm the configured URL, approval expiry, file quota, and history retention. Save the owner token in a password manager. Keep an offline backup of the encryption key and its version. Setup needs the preconfigured token. It cannot be claimed by an anonymous visitor. A lost token must be replaced through Cloudflare or Wrangler.
 
-Create an agent. It starts disabled with no grants. Add folder grants and an expiring task token. Review them before enabling the agent. Permissions add together. A narrow grant cannot limit a root grant. Secret “read” means use through the proxy; it does not reveal the saved value. Existing secrets can be selected in the grant editor.
+Create an agent. It starts disabled with no grants. Add folder grants and an expiring task token. Review them before enabling the agent. Allows add together. A block overrides a root grant. Secret “read” means use through the proxy; it does not reveal the saved value. Existing secrets can be selected in the grant editor.
 
 A task token is shown once. Copy it into the agent's private credential settings. Issue a replacement before revoking an old token when you need rotation. Revoking an agent revokes all its tokens. It invalidates work that has not started. A request already dispatched to a service cannot be recalled.
 
-Files shows current files and tombstones under a folder prefix. Start with `/` or enter a folder such as `/work/`. Use More files for the next page. Each file shows its revision, author, task token ID, size, media type, and SHA-256 hash.
+Files shows current files and tombstones under a folder prefix. Start with `/` or enter a folder such as `/work/`. Use More files for the next page. Select a file to read plain text safely. **View raw** reveals its revision, hash, byte count, media type, and complete byte review.
 
-Upload a new file at an exact path, up to 10 MiB. Creation rejects any existing path, including a tombstone. To replace content, choose Replace file on its card. The form keeps that exact revision as its precondition. Confirmation names the path, old revision and hash, and the new size and hash. A changed revision causes a conflict. Browse again and review the new revision before trying again.
+Use **Share** beside a file or folder, or on the current folder. Choose **Can read**, **Can edit** (includes delete), **Blocked** or **No access**. Removing a direct rule leaves inherited allows in place. Block the resource to override them. **Lock file** stops all agents and keeps their rules for later. Owners retain access. A stale version requires a reload.
+
+Each write creates a revision. New lockers let agents change files within their grants. On any folder, **Ask before delete or overwrite** requires owner review for both operations below that folder. An inherited rule stays in force until changed at its source. Upgraded lockers keep both rules at the root.
+
+Upload a new file at an exact path, up to 10 MiB. Creation rejects any existing path, including a tombstone. To replace content, select the file and choose Replace file. The form keeps that exact revision as its precondition. Confirmation names the path, old revision and hash, and the new size and hash. A changed revision causes a conflict. Browse again and review the new revision before trying again.
 
 Downloads preserve the original bytes. Uploaded HTML is downloaded as an attachment. Delete file asks for confirmation of the exact revision and hash. It leaves a tombstone. Revisions and restore shows retained content, authors, and actual restore deadlines. Download a revision to inspect it. Restore revision confirms both the source and the current path revision, including a tombstone. Restore creates a new owner revision. It keeps the audit history. Expired content cannot be restored. File history is not a backup.
 
-Keys lets you create a key, replace its value or policy, and disable it. Choose either a Bearer token in Authorization or a plain key in one supported custom header. Enter exact public hosts, one per line. Subdomains need their own entries. Wildcards, URLs, paths, and ports are rejected.
+Enable **Settings → Keys (advanced)** to reveal Keys and Key requests. This owner setting starts off unless the upgrade found an existing key. Turning it off invalidates waiting work and preserves saved credentials. Keys lets you create a key, replace its value or policy, and disable it. Choose either a Bearer token in Authorization or a plain key in one supported custom header. Enter exact public hosts, one per line. Subdomains need their own entries. Wildcards, URLs, paths, and ports are rejected.
 
 The value field is cleared on submission, including a failed request. Saved values never return to the form. Leave Replacement value empty to keep the current key while changing policy. The editor keeps the displayed version. Use Reload secret after a version conflict. Saving stays blocked until reload. The cards show policy and value versions, enabled state, exact hosts, granted agents, and grant expiry. Use history opens the audit filter for that secret. Edit grants in Agents. Saving or disabling a secret invalidates waiting requests.
 
-Policy shows the mandatory deletion, replacement, and all-method send gates. Add extra rules for file reads, new writes, file listings, or secret metadata listings. Scope file rules to a folder or all folders. Scope secret-list rules to one named secret or all granted secrets. Remove extra rules to stop requiring that extra review. Rules cannot grant access or remove mandatory gates.
+Settings → Safety lists added review rules. Choose Extra approval rules to gate reads, writes, replacements, deletes, file listings, or secret metadata listings. Every proxy send still requires approval. Scope file rules to a folder or all folders. Scope secret-list rules to one named secret or all granted secrets. Remove extra rules to stop requiring that extra review. Rules cannot grant access or remove mandatory gates.
 
 Settings lets you change the default approval expiry, file quota in bytes, and file history retention. Expiry is 1–60 minutes. Retention is at least seven days. These defaults apply to new requests and later file changes. Existing revisions show their saved deadlines. Current, retained, and staged bytes all count toward quota. A lower quota can block new uploads.
 
@@ -51,7 +55,7 @@ Maintenance mode in Settings stops protected calls and scheduled work. Settings 
 
 Approvals wait in the app. There are no push alerts. They expire if nobody reviews them. A native iOS app with push is future work.
 
-Select a request to load its complete review. Nothing starts selected. The app verifies the action digest and any body or file hash before enabling Approve. Replacement review loads the whole file, up to 10 MiB. Text wraps or scrolls. Large files use numbered, expandable sections so the page stays responsive. Every section is available, including the final bytes. Binary bytes appear as base64. Control and direction characters appear as escaped codes. Downloads preserve the original bytes. The stored credential is represented by a named placeholder.
+Select a request to load its complete review. Nothing starts selected. The app verifies the action digest and any body or file hash before enabling Approve. Replacement review loads the whole proposed file, up to 10 MiB. For UTF-8 replacements up to 256 KiB combined, it verifies the previous revision and shows the changed lines first. View raw keeps the entire proposed file available. Larger and binary replacements open the raw view. Text wraps or scrolls. Large files use numbered, expandable sections so the page stays responsive. Every section is available, including the final bytes. Binary bytes appear as base64. Control and direction characters appear as escaped codes. Downloads preserve the original bytes. The stored credential is represented by a named placeholder.
 
 You can approve or deny one request, or explicitly select up to 20. Each member has its own digest and result. A changed or expired member can fail while others succeed. Approval permits execution. It does not mean execution succeeded. Use the history filter and audit log to check the result. Investigate an unknown send at the destination before submitting it again.
 
@@ -76,7 +80,9 @@ All routes below start with `/api/v1/owner/`. Send the owner token only in the A
 | `agents/:id` | PATCH | Change name, description, or status. Revocation is permanent. |
 | `agents/:id/tokens` | POST | Issue a task token with a label and optional `lifetime_ms`. |
 | `agents/:id/tokens/:tokenId` | DELETE | Revoke a task token. |
-| `agents/:id/grants` | GET, PUT | Read or replace grants with `expected_version`. |
+| `agents/:id/grants` | GET, PUT | Read or replace folder allows and key grants with `expected_version`. |
+| `agents/:id/access` | GET | Inspect explicit file and folder rules. |
+| `access` | GET, PUT | Read or update [Share](http-api.md#share-a-file-or-folder). |
 | `files` | GET | Browse current files and tombstones with `prefix` and `cursor`. |
 | `files/content?path=…` | GET, PUT, DELETE | Download, conditional upload, or confirmed exact-revision delete. |
 | `files/revisions?path=…` | GET | Retained revisions and their restore deadlines. |
@@ -106,11 +112,12 @@ history, and an open review expiring. Approval checks include complete 10 MiB
 content, digest failures, batch conflicts, polling, and late responses after
 sign-out.
 
-The gallery saves PNGs beside the checkout in `../agentlocker-shots/`.
-In the QA workspace, this is `/workspace/agentlocker-shots/`. Main screens use
+Run `npm run screenshots` to regenerate the 12 [Phase 0 captures](screenshots/phase0/)
+from seeded sample files. Browser tests save a separate gallery in
+`test-results/owner-gallery/`. Main screens use
 the full page. Dialogs use the viewport. Filenames
 include the screen, theme, and width, such as `files-dark-390.png`. It captures
-sign-in, setup, all seven workspace screens, complete review, confirmation,
+sign-in, setup, the workspace screens, complete review, confirmation,
 agent grants, file history, expired review, and the phone menu. It waits for
 loaded data and checks page overflow. Screenshots use local sample data and
 never capture issued tokens or entered secret values. They are review artifacts;

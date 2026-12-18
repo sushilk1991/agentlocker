@@ -6,8 +6,8 @@ export const browserMatrix = [
  {width: 1280, theme: 'light'}, {width: 390, theme: 'light'},
  {width: 1280, theme: 'dark'}, {width: 390, theme: 'dark'},
 ] as const;
-// Beside the checkout, including /workspace/agentlocker-shots in this workspace.
-export const screenshotDirectory = fileURLToPath(new URL('../../agentlocker-shots/', import.meta.url));
+// Keep disposable captures inside the checkout.
+export const screenshotDirectory = fileURLToPath(new URL('../test-results/owner-gallery/', import.meta.url));
 
 // Only curated local fixtures reach the gallery. Never capture token issuance.
 export async function captureScreen(page: Page, screen: string, width: number, theme: 'light' | 'dark') {
@@ -17,6 +17,7 @@ export async function captureScreen(page: Page, screen: string, width: number, t
  await expect(page.locator('.skeleton')).toHaveCount(0);
  await page.evaluate(() => window.scrollTo(0, 0));
  await expectNoPageOverflow(page);
+ expect(await page.locator('[data-primary]:visible').count()).toBeLessThanOrEqual(1);
  // Small text must remain readable on every surface used by the shell.
  const palette = await page.evaluate(() => {
   const style = getComputedStyle(document.documentElement);

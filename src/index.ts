@@ -1,3 +1,4 @@
+import { agentRules, share, shareState } from './access';
 import { staticAsset } from './web';
 import { handleMcp } from './mcp';
 import { ownerSession, setupOwner, listAgents, agentGrants, overview } from './owner';
@@ -5,14 +6,14 @@ import { patchSettings, readPolicy, readSettings, replacePolicy } from './owner-
 import { readAudit, exportAudit } from './audit-query';
 import { createAgent, issueToken, replaceGrants, revokeToken, setAgentStatus } from './agents';
 import { authenticate, checkSchema, identity, rate, ready, requireOwner } from './auth';
-import { audit } from './audit';
+import { auditDenial } from './audit';
 import { submitWrite, submitDelete, submitRestore, idempotencyKey } from './file-actions';
 import { actionResult, approvalContent, batchDecision, decideApproval, executeAction, getAction, listActions, listApprovals, ownerAction, reviewApproval, sweepActions, waitForAction } from './approvals';
 import { submitProxy } from './proxy';
 import { disableSecret, gateSecretList, listSecrets, saveSecret } from './secrets';
 import { cleanupFiles } from './file-cleanup';
 import { gateFileRead } from './file-read-actions';
-import { download, fileMetadata, listFiles, pageLimit, readFile, retainedContent, revisions, visibleFile } from './files';
+import { download, fileMetadata, listFiles, pageLimit, readFile, searchQuery, retainedContent, revisions, visibleFile } from './files';
 import { bounded, path, sha, validateConfig } from './security';
 import { assert, Context, Env, json, LIMITS, LockerError, opaqueId, TERMINAL, one, settings } from './types';
 
@@ -91,6 +92,15 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
   } else if(!owner && route==='/actions' && request.method==='GET') {
    query(url,['cursor','limit']);operation='actions.list';
    response=json({request_id:c.requestId,...await listActions(c,Number(url.searchParams.get('limit')??50),url.searchParams.get('cursor')??undefined)});
+  } else if(owner && route==='/access' && request.method==='GET') {
+   query(url,['resource']);operation='access.read';
+   response=json({request_id:c.requestId,...await shareState(c,url.searchParams.get('resource'))});
+  } else if(owner && route==='/access' && request.method==='PUT') {
+   query(url,[]);operation='access.share';
+   response=json({request_id:c.requestId,...await share(c,await bodyJson(request),request.headers.get('idempotency-key')!)});
+  } else if(owner && /^\/agents\/[^/]+\/access$/.test(route) && request.method==='GET') {
+   query(url,[]);operation='access.agent';
+   response=json({request_id:c.requestId,...await agentRules(c,route.split('/')[2])});
   } else if(owner && route==='/policy' && request.method==='GET') {
    query(url,[]);operation='policy.read';response=json({request_id:c.requestId,...await readPolicy(c)});
   } else if(owner && route==='/policy' && request.method==='PUT') {
@@ -99,7 +109,7 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
   } else if(owner && route==='/settings' && request.method==='GET') {
    query(url,[]);operation='settings.read';response=json({request_id:c.requestId,...await readSettings(c)});
   } else if(owner && route==='/settings' && request.method==='PATCH') {
-   query(url,[]);operation='settings.update';const {expected_version,...input}=await bodyJson(request,['expected_version','approval_ttl','quota_bytes','retention_ms','maintenance']);
+   query(url,[]);operation='settings.update';const {expected_version,...input}=await bodyJson(request,['expected_version','approval_ttl','quota_bytes','retention_ms','maintenance','keys_enabled']);
    response=json({request_id:c.requestId,...await patchSettings(c,expected_version,input,request.headers.get('idempotency-key')!)});
   } else if(owner && route==='/overview' && request.method==='GET') {
    query(url,['cursor','pending_version']);operation='owner.overview';
@@ -166,13 +176,15 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
    query(url,[]); operation='approval.content'; response=await approvalContent(c,route.split('/')[2]);
   } else if(owner && /^\/approvals\/[^/]+$/.test(route) && request.method==='GET') {
    query(url,[]); operation='approval.review'; response=json({request_id:c.requestId,...await reviewApproval(c,route.split('/')[2])});
-  } else if (route === '/files' && request.method === 'GET') {
-   query(url, ['prefix','cursor','limit']);
+  } else if ((route === '/files' || route === '/files/search') && request.method === 'GET') {
+   query(url, ['prefix','cursor','limit','q']);
+   const q=searchQuery(url.searchParams.get('q')??undefined);
+   assert(route==='/files'||q!==undefined,'invalid_query');
    target = path(url.searchParams.get('prefix') ?? '/', true); operation = 'files.list';
    const limit = Number(url.searchParams.get('limit') ?? 50); pageLimit(limit);
    const cursor = url.searchParams.get('cursor') ?? undefined;
-   const gated = await gateFileRead(c, 'files.list', target, request.headers.get('idempotency-key'), {limit, cursor});
-   response = gated ? actionResponse(c, gated) : json({request_id: c.requestId, ...await listFiles(c, target, limit, cursor, owner)});
+   const gated = await gateFileRead(c, 'files.list', target, request.headers.get('idempotency-key'), {limit, cursor, q});
+   response = gated ? actionResponse(c, gated) : json({request_id: c.requestId, ...await listFiles(c, target, limit, cursor, owner, q)});
   } else if (route === '/files/metadata' && request.method === 'GET') {
    query(url, ['path']); target = path(url.searchParams.get('path')!); operation = 'file.metadata';
    const gated = await gateFileRead(c, 'file.read', target, request.headers.get('idempotency-key'), {metadata: true});
@@ -222,7 +234,7 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
   } else throw new LockerError('not_found', 404);
  } catch (error) {
   let failure = error instanceof LockerError ? error : String(error).includes('UNIQUE constraint failed: agents.name') ? new LockerError('agent_name_exists',409) : new LockerError('storage_unavailable', 503);
-  try { await audit(c, operation, target, 'deny', failure.code, {status: failure.status}); }
+  try { await auditDenial(c,operation,target,failure); }
   catch { failure = new LockerError('audit_unavailable', 503); }
   response = json({error: {code: failure.code, message: failure.message}, request_id: c.requestId}, failure.status);
   if (failure.status === 429) response.headers.set('retry-after', '60');

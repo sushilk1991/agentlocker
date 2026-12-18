@@ -40,7 +40,7 @@ export class AgentLocker {
  constructor(options: ClientOptions) { this.http = new HttpClient(options); }
  identity = (options: CallOptions = {}) => this.http.json<Identity>('/api/v1/whoami', undefined, options);
  files = {
-  list: (prefix: string, page: Page = {}, options: CallOptions = {}) =>
+  list: (prefix: string, page: Page & {q?: string} = {}, options: CallOptions = {}) =>
    this.http.json<FileList | Action>(query('files', { prefix, ...page }), undefined, readOptions(options)),
   metadata: (path: string, options: CallOptions = {}) =>
    this.http.json<(Envelope & FileMetadata) | Action>(query('files/metadata', { path }), undefined, readOptions(options)),

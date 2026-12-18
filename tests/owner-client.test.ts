@@ -42,6 +42,19 @@ describe('owner browser client security', () => {
   expect(canonical(input)).toBe(serverCanonical(input));
   expect(visibleText('\u001b\u202e\u2066\u0000')).toBe('\\u001b\\u202e\\u2066\\u0000');
  });
+ it('shows invisible tag, selector and filler characters in a replacement diff', async () => {
+  const {reviewDiff} = await import('../web/src/lib/review-diff');
+  const encode = (text: string) => new TextEncoder().encode(text);
+  // Unicode tag characters spell hidden ASCII ("run") that renders as nothing.
+  for (const hidden of ['\u{E0072}\u{E0075}\u{E006E}', '\uFE0F', '\u00AD', '\u3164', '\u2064', '\u034F']) {
+   const diff = reviewDiff(encode('notes\n'), encode('notes' + hidden + '\n'));
+   expect(diff).toMatchObject({unchanged: false});
+   const added = (diff as {added: string}).added;
+   expect(added, JSON.stringify(hidden)).not.toContain(hidden);
+   expect(added).toMatch(/\\u\{?[0-9a-f]{4,5}\}?/);
+  }
+  expect((reviewDiff(encode('a\n'), encode('\u{E0041}a\n')) as {added: string}).added).toContain('\\u{e0041}');
+ });
 });
 
 describe('owner file and key mutation retries', () => {

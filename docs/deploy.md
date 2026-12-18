@@ -105,6 +105,16 @@ disposable restore drill remain separate release work.
 
 ## Smoke check
 
+For an isolated smoke check, run `npm run web:build` followed by
+`npm run test:smoke -- --local`. This starts a temporary Miniflare locker on
+loopback, enables Keys and root review rules in the fixture, then disposes it.
+It ignores configured locker credentials.
+
+For the environment-based check, first complete setup on a disposable locker.
+Turn on **Settings → Keys (advanced)** and enable **Ask before delete or
+overwrite** on `/`. The script checks both features and leaves those settings
+alone. Keep file creation, reads and listings free of extra review rules.
+
 Use an explicitly selected disposable locker. This test creates agents, grants,
 files, and one disposable secret. Grant and secret changes can invalidate other
 pending approvals, so use an isolated deployment without real agent work.
@@ -122,7 +132,7 @@ npm run test:smoke
 unset AGENTLOCKER_OWNER_TOKEN
 ```
 
-The test confirms setup if needed. It checks minimal health, HTML, authentication,
+The test checks minimal health, HTML, authentication,
 HTTP and SDK binary files, disjoint agent grants, the official MCP client,
 pending exact-revision deletion, owner approval, restore, denial, unlisted-host
 rejection before queuing, audit list/export, and HTTP/MCP token revocation.

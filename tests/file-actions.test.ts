@@ -1,3 +1,4 @@
+import { askEverywhere } from './helpers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { authenticate } from '../src/auth';
 import { decideApproval, reviewApproval } from '../src/approvals';
@@ -23,7 +24,7 @@ async function approve(id: string) {
 }
 
 describe('file submissions and exact revision execution with real D1/R2', () => {
- beforeAll(async () => { f = await database(); });
+ beforeAll(async () => { f = await database(); await askEverywhere(f.db); });
  afterAll(async () => { await f?.runtime.dispose(); });
 
  it('keeps new writes safe and replacements pending with fixed, encrypted bytes', async () => {
@@ -52,7 +53,7 @@ describe('file submissions and exact revision execution with real D1/R2', () => 
   expect((await listFiles(c, '/agents/', 100)).files.map(x => x.path)).toContain('/agents/delete');
   await approve(pending.id); await executeFileAction(c, pending.id);
   expect((await listFiles(c, '/agents/', 100)).files.map(x => x.path)).not.toContain('/agents/delete');
-  await expect(readFile(c, '/agents/delete')).rejects.toHaveProperty('code', 'not_found_or_not_allowed');
+  await expect(readFile(c, '/agents/delete')).rejects.toHaveProperty('code', 'not_found');
   expect(await f.db.prepare('SELECT current_revision_id,deleted_at FROM files WHERE path=?').bind('/agents/delete').first()).toMatchObject({current_revision_id: first.result_revision, deleted_at: expect.any(Number)});
  });
 
@@ -96,9 +97,9 @@ describe('file submissions and exact revision execution with real D1/R2', () => 
  it('checks grant expiry and policy versions at commit time', async () => {
   const {c, a} = await agent(), first = await write('/agents/expiry');
   const deletion = await submitDelete(c, '/agents/expiry', first.result_revision!, key()); await approve(deletion.id);
-  await f.db.prepare('UPDATE folder_grants SET expires_at=1 WHERE agent_id=?').bind(a.id).run();
-  await expect(executeFileAction(f.context(), deletion.id)).rejects.toHaveProperty('code', 'not_found_or_not_allowed');
-  await f.db.prepare('UPDATE folder_grants SET expires_at=NULL WHERE agent_id=?').bind(a.id).run();
+  await f.db.prepare('UPDATE access_rules SET expires_at=1 WHERE agent_id=?').bind(a.id).run();
+  await expect(executeFileAction(f.context(), deletion.id)).rejects.toHaveProperty('code', 'access_denied');
+  await f.db.prepare('UPDATE access_rules SET expires_at=NULL WHERE agent_id=?').bind(a.id).run();
   await f.db.prepare('UPDATE settings SET config_version=config_version+1').run();
   await expect(executeFileAction(c, deletion.id)).rejects.toHaveProperty('code', 'revision_or_policy_conflict');
   expect((await readFile(f.context(), '/agents/expiry')).r.id).toBe(first.result_revision);
@@ -117,10 +118,10 @@ describe('file submissions and exact revision execution with real D1/R2', () => 
   const {c} = await agent('/write-only/', {read: false, write: true, delete: false});
   const first = await submitWrite(c, '/write-only/file', bytes('hidden'), 'text/plain', null, key());
   for (const p of ['/write-only/file','/other/unknown']) {
-   await expect(readFile(c, p)).rejects.toMatchObject({code: 'not_found_or_not_allowed', status: 404});
-   await expect(submitDelete(c, p, first.result_revision!, key())).rejects.toMatchObject({code: 'not_found_or_not_allowed', status: 404});
+   await expect(readFile(c, p)).rejects.toMatchObject({code: 'access_denied', status: 403});
+   await expect(submitDelete(c, p, first.result_revision!, key())).rejects.toMatchObject({code: 'access_denied', status: 403});
   }
-  expect((await listFiles(c, '/', 100)).files).toEqual([]);
+  await expect(listFiles(c, '/', 100)).rejects.toMatchObject({code:'access_denied',status:403});
  });
 
  it('conceals another agent action and requires current grants for polling', async () => {
@@ -128,7 +129,7 @@ describe('file submissions and exact revision execution with real D1/R2', () => 
   const deletion = await submitDelete(firstAgent.c, '/agents/status', first.result_revision!, key());
   const second = await agent();
   await expect(fileAction(second.c, deletion.id)).rejects.toHaveProperty('code', 'not_found_or_not_allowed');
-  await f.db.prepare('DELETE FROM folder_grants WHERE agent_id=?').bind(firstAgent.a.id).run();
-  await expect(fileAction(firstAgent.c, deletion.id)).rejects.toHaveProperty('code', 'not_found_or_not_allowed');
+  await f.db.prepare('DELETE FROM access_rules WHERE agent_id=?').bind(firstAgent.a.id).run();
+  await expect(fileAction(firstAgent.c, deletion.id)).rejects.toHaveProperty('code', 'access_denied');
  });
 });

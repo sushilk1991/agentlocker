@@ -10,7 +10,7 @@ export const NOW = "CAST(unixepoch('subsec')*1000 AS INTEGER)";
 export const TERMINAL = new Set(['succeeded','failed','denied','expired','invalidated','unknown']);
 export const LIMITS = { file: 10*1024*1024, inline: 1024*1024, proxyBody: 64*1024, headers: 16*1024, response: 256*1024, secret: 16*1024 };
 export class LockerError extends Error {
- constructor(public code: string, public status = 400, message = code.replaceAll('_',' ')) { super(message); }
+ constructor(public code: string, public status = 400, message = code.replaceAll('_',' '), public deniedBy?: 'locked'|'blocked'|'no_grant', public identity?: Identity) { super(message); }
 }
 export function assert(ok: unknown, code: string, status = 400, message?: string): asserts ok { if (!ok) throw new LockerError(code,status,message); }
 export const opaqueId = () => crypto.randomUUID();

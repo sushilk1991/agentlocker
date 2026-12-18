@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { chromium, expect as ui, type Browser, type Page } from '@playwright/test';
-import { database } from './helpers';
+import { askEverywhere, database } from './helpers';
 import { browserMatrix } from './browser-helpers';
 import { setupAgent, key } from './approval-helpers';
 import { submitWrite, submitDelete } from '../src/file-actions';
@@ -12,7 +12,7 @@ import { saveSecret } from '../src/secrets';
 let f:Awaited<ReturnType<typeof database>>,browser:Browser,page:Page;
 const origin='http://127.0.0.1:18765';
 async function loginReact() {
- await page.goto(origin); await page.getByLabel('Owner token', {exact:true}).fill(f.env.OWNER_TOKEN);
+ await page.goto(origin+'/approvals'); await page.getByLabel('Owner token', {exact:true}).fill(f.env.OWNER_TOKEN);
  await page.getByRole('button', {name:'Sign in',exact:true}).click();
  await ui(page.getByRole('heading', {name:'Approvals',exact:true})).toBeVisible();
 }
@@ -23,7 +23,7 @@ async function signOutReact() {
 }
 
 describe.each(browserMatrix)('React owner approvals at $width px in $theme with real Worker, D1, R2', ({width, theme}) => {
- beforeAll(async () => {f=await database(true,true,undefined,origin);browser=await chromium.launch({headless:true});page=await browser.newPage({viewport:{width,height:900},colorScheme:theme});page.setDefaultTimeout(5000);});
+ beforeAll(async () => {f=await database(true,true,undefined,origin);await askEverywhere(f.db);browser=await chromium.launch({headless:true,args:['--disable-features=MacAppCodeSignClone']});page=await browser.newPage({viewport:{width,height:900},colorScheme:theme});page.setDefaultTimeout(5000);});
  beforeEach(async () => {if (page.url().startsWith(origin)) await page.evaluate(() => localStorage.removeItem('locker-theme'));});
  afterAll(async () => {await browser?.close();await f?.runtime.dispose();});
  it('sets up, keeps credentials in memory, persists only theme, navigates, and clears sign-out state', async () => {
@@ -45,9 +45,9 @@ describe.each(browserMatrix)('React owner approvals at $width px in $theme with 
   await page.getByRole('button',{name:'Theme: system. Switch to light'}).click();
   await page.getByRole('button',{name:'Theme: light. Switch to dark'}).click();
   expect(await page.evaluate(()=>document.documentElement.classList.contains('dark'))).toBe(true);
-  await page.getByRole('link',{name:'Files',exact:true}).click();await ui(page.getByRole('heading',{name:'Upload a new file',exact:true})).toBeVisible();
+  await page.getByRole('link',{name:'Files',exact:true}).click();await ui(page.getByText('Upload',{exact:true})).toBeVisible();
   if(width===390)await page.getByRole('button',{name:'Open navigation'}).click();
-  await page.getByRole('link',{name:'Approvals',exact:false}).click();await ui(page.getByRole('heading',{name:'Review requests'})).toBeVisible();
+  await page.getByRole('link',{name:/^Activity/}).click();await page.getByRole('link',{name:/^Needs you/}).click();await ui(page.getByRole('heading',{name:'Review requests'})).toBeVisible();
 
   await signOutReact();await page.reload();await ui(page.getByRole('heading',{name:'Sign in to your locker'})).toBeVisible();
   expect(await page.evaluate(()=>localStorage.getItem('locker-theme'))).toBe('dark');
@@ -57,7 +57,7 @@ describe.each(browserMatrix)('React owner approvals at $width px in $theme with 
   await page.goto(origin);await page.getByLabel('Owner token',{exact:true}).fill('disposable-invalid-token');
   await page.getByRole('button',{name:'Sign in',exact:true}).click();await ui(page.locator('#notice')).toContainText('Request');
   await ui(page.getByLabel('Owner token',{exact:true})).toHaveValue('');
-  await loginReact();await ui(page.locator('#refresh-time')).toContainText('Last refreshed');
+  await loginReact();await ui(page.getByRole('button',{name:'Refresh now'})).toHaveAttribute('title',/^Last refreshed/);
   await page.route('**/owner/overview?**',route=>route.fulfill({status:401,json:{error:{message:'Unauthorized'},request_id:'test-session-ended'}}));
   await page.getByRole('button',{name:'Refresh now',exact:true}).click();
   await ui(page.getByRole('heading',{name:'Sign in to your locker'})).toBeVisible();
@@ -176,6 +176,26 @@ describe.each(browserMatrix)('React owner approvals at $width px in $theme with 
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await signOutReact();await ui(page.locator('#review-list')).toHaveCount(0);
  });
+ it('compares the exact prior revision before raw data and blocks a corrupted original',async()=>{
+  const agent=await setupAgent(f),path='/mine/changes.txt',encode=(s:string)=>new TextEncoder().encode(s);
+  const first=await submitWrite(agent.c,path,encode('Title\nold text\nEnd'),'text/plain',null,key());
+  await submitWrite(agent.c,path,encode('Title\nnew text\nEnd'),'text/plain',first.result_revision!,key());
+  await loginReact();
+  const select=page.locator('#approval-list label').filter({hasText:path}).getByRole('checkbox');
+  await select.check();
+  const changes=page.getByRole('region',{name:'Changes'});
+  await ui(changes).toContainText('− old text');await ui(changes).toContainText('+ new text');
+  await ui(changes).not.toContainText('Title');
+  const raw=page.getByText('View raw',{exact:true});
+  await raw.click();await ui(page.locator('#review-list details[open]').first()).toContainText('new text');
+  await signOutReact();
+  await page.route('**/files/revisions/*/content',route=>route.fulfill({status:200,body:'corrupted'}));
+  await loginReact();await select.check();
+  await ui(page.locator('#review-list')).toContainText('Original file bytes do not match');
+  await page.unroute('**/files/revisions/*/content');
+  await ui(page.getByRole('button',{name:'Approve this request',exact:true})).toBeDisabled();
+  await signOutReact();
+ });
  it('loads and verifies a complete 10 MiB replacement without hiding its tail',async()=>{
   const agent=await setupAgent(f),path='/mine/large.txt',tail='DANGEROUS_REPLACEMENT_SUFFIX';
   const initial=await submitWrite(agent.c,path,new TextEncoder().encode('original'),'text/plain',null,key());
@@ -268,7 +288,7 @@ describe.each(browserMatrix)('React owner approvals at $width px in $theme with 
   });
   await page.clock.install();
   const initial=page.waitForResponse(response=>response.url().includes('/owner/overview?'));
-  await loginReact();await ui(page.locator('#refresh-time')).toContainText('Last refreshed');
+  await loginReact();await ui(page.getByRole('button',{name:'Refresh now'})).toHaveAttribute('title',/^Last refreshed/);
   const snapshot=await(await initial).json();
   let calls=0,fail=false;
   // Use a real initial overview, then isolate cadence from local D1 latency.

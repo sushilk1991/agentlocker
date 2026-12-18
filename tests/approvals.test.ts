@@ -1,3 +1,4 @@
+import { askEverywhere } from './helpers';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { actionResult, batchDecision, decideApproval, executeAction, getAction, reviewApproval, sweepActions } from '../src/approvals';
 import { submitDelete, submitWrite } from '../src/file-actions';
@@ -22,7 +23,7 @@ async function expire(id:string) {
 }
 
 describe('durable exact approvals and execution with real D1/R2',()=>{
- beforeAll(async()=>{f=await database();});
+ beforeAll(async()=>{f=await database(); await askEverywhere(f.db);});
  afterAll(async()=>{await f?.runtime.dispose();});
  it('requires an exact digest and separates approval from execution and polling',async()=>{
   const {c}=await setupAgent(f,false),p='/mine/'+key(), first=await writeFile(f,p);
@@ -37,7 +38,7 @@ describe('durable exact approvals and execution with real D1/R2',()=>{
   expect((await readFile(c,p)).r.id).toBe(first.result_revision);
   expect(await executeAction(f.context(),pending.id)).toMatchObject({status:'succeeded'});
   expect((await getAction(c,pending.id)).attempt?.state).toBe('succeeded');
-  await expect(readFile(c,p)).rejects.toHaveProperty('code','not_found_or_not_allowed');
+  await expect(readFile(c,p)).rejects.toHaveProperty('code','not_found');
   await expect(decideApproval(f.context(),pending.approval_id!,review.digest,'deny')).rejects.toHaveProperty('code','decision_conflict');
  });
  it('permits one concurrent decision and preserves the winning state and one audit event',async()=>{
@@ -133,8 +134,8 @@ describe('durable exact approvals and execution with real D1/R2',()=>{
   await submitWrite(f.context(),p,bytes('later'),'text/plain',first.result_revision,key());
   expect(await (await actionResult(c,a!.id)).text()).toBe('original');
   const other=await setupAgent(f,false);await expect(actionResult(other.c,a!.id)).rejects.toHaveProperty('code','not_found_or_not_allowed');
-  await f.db.prepare('DELETE FROM folder_grants WHERE agent_id=?').bind(c.actor.agentId).run();
-  await expect(actionResult(c,a!.id)).rejects.toHaveProperty('code','not_found_or_not_allowed');
+  await f.db.prepare('DELETE FROM access_rules WHERE agent_id=?').bind(c.actor.agentId).run();
+  await expect(actionResult(c,a!.id)).rejects.toHaveProperty('code','access_denied');
  });
  it('rolls back decision and claim when the linked audit insert fails',async()=>{
   const {c,secret}=await setupAgent(f),a=await submitProxy(c,requestFor(secret),key()),review=await reviewApproval(f.context(),a.approval_id);

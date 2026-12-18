@@ -9,27 +9,27 @@ import { Skeleton } from '../components/ui/skeleton';
 import { ConfirmDialog } from '../components/ui/confirm-dialog';
 
 export default function Policy() {
- const {api} = useSession();
- const query = useQuery({queryKey: ['policy'], queryFn: async ({signal}) => {const [policy, keys] = await Promise.all([api.policy(signal), api.allKeys(signal)]); return {policy, keys};}, refetchOnReconnect: false, refetchOnMount: 'always'});
+ const {api, keysEnabled} = useSession();
+ const query = useQuery({queryKey: ['policy', keysEnabled], queryFn: async ({signal}) => {const [policy, keys] = await Promise.all([api.policy(signal), keysEnabled ? api.allKeys(signal) : []]); return {policy, keys};}, refetchOnReconnect: false, refetchOnMount: 'always'});
  const [loaded, setLoaded] = useState(false);
  useEffect(() => {if (query.isFetchedAfterMount && query.isSuccess) setLoaded(true);}, [query.isFetchedAfterMount, query.isSuccess]);
  return <>
-  <p className="page-description">Agents always need approval to delete, replace, or send. Extra rules can also require review for reads, new writes, folder listings, or secret listings. Rules do not grant access.</p>
+  <p className="page-description">Ask for approval before an agent acts in a folder. Rules add up and never grant access.</p>
   {!loaded && !query.error && <Skeleton />}{query.error && <p role="alert" className="warning">{visibleText(query.error.message)} {!loaded && <Button onClick={() => void query.refetch()}>Reload policy</Button>}</p>}
   {loaded && query.data && <PolicyEditor initial={query.data.policy} keys={query.data.keys} reload={async () => {const result = await query.refetch(); if (result.error) throw result.error; return result.data!.policy;}} />}
  </>;
 }
 function PolicyEditor({initial, keys, reload}: {initial: PolicyData; keys: KeyMetadata[]; reload: () => Promise<PolicyData>}) {
- const {api} = useSession(), task = useOwnerTask();
+ const {api, keysEnabled} = useSession(), task = useOwnerTask();
  const [draft, setDraft] = useState(initial), [conflict, setConflict] = useState(false), [confirmation, setConfirmation] = useState<PolicyRule[]>();
  const [rules, setRules] = useState(() => initial.rules.map(rule => ({...rule, localId: crypto.randomUUID()})));
  const change = (id: string, patch: Partial<PolicyRule>) => setRules(old => old.map(rule => rule.localId === id ? {...rule, ...patch} : rule));
  async function load() {const policy = await reload(); if (api.active) {setDraft(policy); setRules(policy.rules.map(rule => ({...rule, localId: crypto.randomUUID()}))); setConflict(false);}}
- return <section className="panel"><h2>Extra approval rules</h2><p id="policy-version">Editing version {draft.version}. Mandatory approvals: delete, replace, and every proxy send.</p>
+ return <section className="panel"><h2>Extra approval rules</h2><p id="policy-version">Editing version {draft.version}. {keysEnabled && 'Mandatory approvals: every proxy send.'}</p>
   <form onSubmit={event => {event.preventDefault(); if (!conflict && !task.busy) setConfirmation(rules.map(rule => ({operation: rule.operation, ...(rule.operation === 'secrets.list' ? (rule.secret_id ? {secret_id: rule.secret_id} : {}) : (rule.prefix ? {prefix: rule.prefix} : {}))})));}}>
-   <div id="policy-rules">{rules.map(rule => <fieldset className="grant-row" key={rule.localId}><legend>Approval rule</legend>
+   <div id="policy-rules">{rules.filter(rule => keysEnabled || rule.operation !== 'secrets.list').map(rule => <fieldset className="grant-row" key={rule.localId}><legend>Approval rule</legend>
     <label htmlFor={'operation-' + rule.localId}>Operation</label><select id={'operation-' + rule.localId} value={rule.operation} onChange={event => change(rule.localId, {operation: event.target.value as PolicyRule['operation']})}>
-     <option value="file.read">Read file content or metadata</option><option value="file.write">Write a new file</option><option value="files.list">List files in a folder</option><option value="secrets.list">List secret metadata</option>
+     <option value="file.read">Read file content or metadata</option><option value="file.write">Create or overwrite a file</option><option value="file.replace">Overwrite a file</option><option value="file.delete">Delete a file</option><option value="files.list">List files in a folder</option>{keysEnabled && <option value="secrets.list">List secret metadata</option>}
     </select>
     {rule.operation === 'secrets.list' ? <><label htmlFor={'scope-' + rule.localId}>Secret scope</label><select id={'scope-' + rule.localId} value={rule.secret_id ?? ''} onChange={event => change(rule.localId, {secret_id: event.target.value})}><option value="">All granted secrets</option>{keys.map(key => <option key={key.id} value={key.id}>{visibleText(key.name)}{key.enabled ? '' : ' (disabled)'}</option>)}</select></> :
      <><label htmlFor={'prefix-' + rule.localId}>Folder prefix (empty means all folders)</label><input id={'prefix-' + rule.localId} value={rule.prefix ?? ''} onChange={event => change(rule.localId, {prefix: event.target.value})} placeholder="/work/" /></>}

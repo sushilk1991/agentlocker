@@ -1,3 +1,4 @@
+import { askEverywhere } from './helpers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Response as RuntimeResponse } from 'miniflare';
 import { database } from './helpers';
@@ -7,7 +8,7 @@ import { unbase64 } from '../src/security';
 let f:Awaited<ReturnType<typeof database>>,token:string,secret:any;
 const captured:{url:string;auth:string|null;body:string}[]=[];
 const request=(route:string,owner=false,method='GET',body?:any,headers:Record<string,string>={})=>f.runtime.dispatchFetch(`https://locker.example.com/api/v1/${owner?'owner/':''}${route}`,{
- method,body:body===undefined?undefined:JSON.stringify(body),headers:{authorization:`Bearer ${owner?f.env.OWNER_TOKEN:token}`,...(body===undefined?{}:{'content-type':'application/json','idempotency-key':key()}),...headers},
+ method,body:body===undefined?undefined:JSON.stringify(body),headers:{authorization:`Bearer ${owner?f.env.OWNER_TOKEN:token}`,...(body===undefined?{}:{'content-type':'application/json','content-length':String(Buffer.byteLength(JSON.stringify(body))),'idempotency-key':key()}),...headers},
 });
 const submit=async()=>{
  const response=await request('proxy/requests',false,'POST',{secret:secret.name,url:'https://api.example.com/send?keep=1',method:'POST',body_text:'send exactly this'});
@@ -27,7 +28,7 @@ describe('approval and proxy routes in the real bundled Worker',()=>{
    captured.push({url:req.url,auth:req.headers.get('authorization'),body:await req.text()});
    return new RuntimeResponse('echo '+CANARY,{status:201,headers:{'x-echo':CANARY,'set-cookie':CANARY}});
   });
-  const agent=await setupAgent(f);token=agent.t.token;secret=agent.secret;
+  const agent=await setupAgent(f);await askEverywhere(f.db);token=agent.t.token;secret=agent.secret;
  });
  afterAll(async()=>{await f?.runtime.dispose();});
  it('holds sends for exact owner review, then executes independently of the agent connection',async()=>{

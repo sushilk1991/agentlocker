@@ -1,4 +1,4 @@
-import { active, bump, requireOwner, requireSecret } from './auth';
+import { active, bump, requireKeys, requireOwner, requireSecret } from './auth';
 import { audit, auditStatement } from './audit';
 import { changedOne, storageError } from './file-transaction';
 import { base64, bytes, canonical, host, injection, open, seal, secretValue, sha, unbase64 } from './security';
@@ -15,7 +15,7 @@ export async function secretMetadata(c: Context, s: Row,hosts?: string[]) {
 }
 // Saved values have no retrieval API, including for the owner.
 export async function saveSecret(c: Context, input: SecretInput, id?: string, expectedVersion?: number) {
- requireOwner(c);
+ requireOwner(c); await requireKeys(c);
  assert(input && typeof input==='object' && !Array.isArray(input) && Object.keys(input).every(k=>['name','value','hosts','injection_header','scheme','enabled'].includes(k)), 'invalid_secret');
  secretName(input.name); assert(typeof input.injection_header==='string','invalid_injection');
  const header=injection(input.injection_header,input.scheme);
@@ -31,6 +31,8 @@ export async function saveSecret(c: Context, input: SecretInput, id?: string, ex
  const encrypted=input.value===undefined ? null : await seal(c.env,'secret.value',secretId,valueVersion,secretValue(input.value));
  try {
   await c.env.DB.batch([
+   statement(c,'UPDATE settings SET keys_enabled=1 WHERE id=1 AND keys_enabled=1'),
+   ...changedOne(c),
    old ? statement(c,`UPDATE secrets SET name=?,encrypted_value=?,nonce=?,key_version=?,value_version=?,version=?,injection_header=?,scheme=?,enabled=?,updated_at=${NOW} WHERE id=? AND version=?`,
     input.name,encrypted?.cipher??old.encrypted_value,encrypted?.nonce??old.nonce,encrypted?.keyVersion??old.key_version,valueVersion,version,header,input.scheme,+(input.enabled??!!old.enabled),secretId,expectedVersion)
    : statement(c,`INSERT INTO secrets(id,name,encrypted_value,nonce,key_version,value_version,version,injection_header,scheme,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,${NOW},${NOW})`,
@@ -51,7 +53,7 @@ function invalidateSecretStatements(c: Context) {
   statement(c,`UPDATE approvals SET state='invalidated',decided_at=${NOW},decision_request_id=? WHERE state='pending' AND action_id IN(SELECT id FROM actions WHERE status='invalidated')`,c.requestId)];
 }
 export async function disableSecret(c: Context,id: string,version: number) {
- requireOwner(c); const s=await one(c,'SELECT * FROM secrets WHERE id=?',id); assert(s,'not_found',404);
+ requireOwner(c); await requireKeys(c); const s=await one(c,'SELECT * FROM secrets WHERE id=?',id); assert(s,'not_found',404);
  return saveSecret(c,{name:s.name,hosts:await secretHosts(c,id),injection_header:s.injection_header,scheme:s.scheme,enabled:false},id,version);
 }
 async function secretAfter(c: Context,cursor: string|undefined,version: number) {
@@ -67,7 +69,7 @@ async function secretAfter(c: Context,cursor: string|undefined,version: number) 
  return after;
 }
 export async function listSecrets(c: Context,limit=50,cursor?:string) {
- await active(c);
+ await active(c); await requireKeys(c);
  pageLimit(limit);
  const identity=c.actor.kind==='owner'?'owner':`agent:${c.actor.agentId}`,version=(await one(c,'SELECT config_version FROM settings WHERE id=1'))!.config_version;
  const after=await secretAfter(c,cursor,version);
@@ -82,14 +84,14 @@ export async function listSecrets(c: Context,limit=50,cursor?:string) {
  const secrets=await Promise.all(page.map(async s=>({...await secretMetadata(c,s,hosts.filter(h=>h.secret_id===s.id).map(h=>h.hostname)),...(c.actor.kind==='owner'?{
   agents:agents.filter(a=>a.secret_id===s.id).map(({secret_id,...a})=>a),
  }:{})})));
- await active(c);
+ await active(c); await requireKeys(c);
  await audit(c,'secrets.list','/','allow','listed');
  return {secrets,cursor:next};
 }
 export async function selectedSecret(c: Context,name: string) {secretName(name); return requireSecret(c,name);}
 
 export async function gateSecretList(c: Context,key: string|null,parameters?:{limit:number;cursor?:string}) {
- await active(c); if(c.actor.kind==='owner')return null;
+ await active(c); await requireKeys(c); if(c.actor.kind==='owner')return null;
  if(parameters) {
   pageLimit(parameters.limit);
   await secretAfter(c,parameters.cursor,(await settings(c)).config_version);
@@ -115,7 +117,7 @@ export async function gateSecretList(c: Context,key: string|null,parameters?:{li
    statement(c,`DELETE FROM idempotency_keys WHERE identity=? AND caller_key=? AND expires_at<=${NOW}`,identity,key),
    statement(c,`INSERT INTO idempotency_keys VALUES(?,?,?,?,${NOW},${NOW}+?)`,identity,key,submission,id,7*DAY),
    statement(c,`INSERT INTO actions(id,agent_id,token_id,request_id,operation,target,digest,submission_digest,input_cipher,input_nonce,key_version,config_version,status,approval_id,created_at,updated_at,expires_at)
-    SELECT ?,?,?,?,'secrets.list','/',?,?,?,?,?,?,'pending',?,${NOW},${NOW},${NOW}+? FROM settings WHERE id=1 AND config_version=? AND setup_complete=1 AND maintenance=0`,
+    SELECT ?,?,?,?,'secrets.list','/',?,?,?,?,?,?,'pending',?,${NOW},${NOW},${NOW}+? FROM settings WHERE id=1 AND config_version=? AND keys_enabled=1 AND setup_complete=1 AND maintenance=0`,
     id,c.actor.agentId,c.actor.tokenId,c.requestId,digest,submission,encrypted.cipher,encrypted.nonce,encrypted.keyVersion,s.config_version,approval,s.approval_ttl,s.config_version),
    ...changedOne(c),
    statement(c,`INSERT INTO approvals(id,action_id,state,created_at,expires_at) SELECT ?,id,'pending',created_at,expires_at FROM actions WHERE id=?`,approval,id),

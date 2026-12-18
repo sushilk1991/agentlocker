@@ -21,7 +21,7 @@ describe('file storage', () => {
   const c = f.context();
   const first = await submitWrite(c, '/notes/deleted', bytes('keep me'), 'text/plain', null, crypto.randomUUID());
   await submitDelete(c, '/notes/deleted', first.result_revision!, crypto.randomUUID());
-  await expect(visibleFile(c, '/notes/deleted')).rejects.toHaveProperty('code', 'not_found_or_not_allowed');
+  await expect(visibleFile(c, '/notes/deleted')).rejects.toHaveProperty('code', 'not_found');
   const result = await restore(c, first.result_revision!, first.result_revision!);
   expect(result.revision).not.toBe(first.result_revision);
  });
@@ -91,7 +91,7 @@ describe('retention, quota, and storage failures', () => {
   const original = f.env.FILES, c = f.context(), k = key();
   c.env = {...f.env, FILES: {put: async () => { throw new Error('test upload failure'); }} as unknown as R2Bucket};
   await expect(submitWrite(c, '/failed-upload', bytes('unavailable'), 'text/plain', null, k)).rejects.toHaveProperty('code', 'storage_unavailable');
-  await expect(visibleFile(f.context(), '/failed-upload')).rejects.toHaveProperty('code', 'not_found_or_not_allowed');
+  await expect(visibleFile(f.context(), '/failed-upload')).rejects.toHaveProperty('code', 'not_found');
   const retry = await submitWrite(f.context(), '/failed-upload', bytes('unavailable'), 'text/plain', null, k);
   expect(retry.status).toBe('failed');
   expect(await f.db.prepare('SELECT uploaded,length FROM file_revisions WHERE action_id=?').bind(retry.id).first()).toEqual({uploaded: 0, length: 11});

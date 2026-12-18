@@ -1,6 +1,12 @@
 # Approvals and the secrets proxy
 
-Every agent delete, file replacement, and outbound request waits for the owner.
+New lockers allow versioned writes and soft deletes inside grants. Use Share
+on a folder to ask before deletion or overwrite. Existing lockers keep both
+rules at the root until the owner changes them. Additional rules can gate
+reads, writes and listings. Review waiting actions under Activity → Needs you.
+
+Enable **Settings → Keys (advanced)** to manage keys and proxy requests.
+Every proxy send waits for the owner.
 GET and HEAD requests also need approval. A grant alone does not authorize a send.
 There are no push services or approval links in v1. The [owner web app](owner-web-app.md)
 uses the owner routes below at each deployment's own URL. A native iOS app with

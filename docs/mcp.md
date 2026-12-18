@@ -51,7 +51,7 @@ headers. No named coding or personal agent client has been manually verified yet
 | Tool | Use |
 | --- | --- |
 | `locker_identity` | Read your identity, token expiry, and effective grants. |
-| `locker_files_list` | List readable current files under `prefix`. Follow `cursor`. |
+| `locker_files_list` | List readable current files under `prefix`. Optional `q` searches names and text. Follow `cursor` even on empty search pages. |
 | `locker_file_read` | Read one current file. Content is base64 with length, SHA-256 hash, and revision. |
 | `locker_file_write` | Submit one create or replacement. Supply `text` or `base64`, `media_type`, and `idempotency_key`. Choose `create_only: true` or `expected_revision`. |
 | `locker_file_delete` | Request deletion of `path` at `expected_revision`. Supply `idempotency_key`. |
@@ -61,7 +61,9 @@ headers. No named coding or personal agent client has been manually verified yet
 | `locker_action_result` | Read your action's retained result with `action_id`. Never retries it. |
 
 The full descriptions, input schemas, and annotations are in
-[mcp-tools.json](mcp-tools.json). The server returns these in `tools/list`.
+[mcp-tools.json](mcp-tools.json). Fresh lockers advertise seven tools. Enabling
+**Keys (advanced)** adds `locker_secrets_list` and `locker_proxy_request` to
+`tools/list`. A direct call while disabled fails with `feature_disabled`.
 Regenerate the file with `npx tsx scripts/generate-mcp-schema.ts` after changing a
 tool. The real client test compares discovery with this file.
 
@@ -85,8 +87,8 @@ logical request. Changed input under that key fails with `idempotency_conflict`.
 
 ## Approval and results
 
-Deletes, replacements, and every proxy request wait for approval. This includes
-GET and HEAD sends. Owner rules can also gate reads and listings. The owner opens
+Folder rules can gate deletes and replacements. Every proxy send needs approval, including
+GET and HEAD. Owner rules can also gate reads and listings. The owner opens
 the web app at the deployment URL to approve or deny them. V1 has no phone push
 or approval links. A native iOS app with push is future work.
 

@@ -25,9 +25,9 @@ describe('folder and named-secret grants', () => {
 
  it('starts disabled and without any grants', async () => {
   const {c} = await fixture();
-  expect(await grants(c)).toEqual({folders: [], secrets: []});
+  expect(await grants(c)).toEqual({folders: [], files: [], secrets: []});
   for (const p of ['read','write','delete'] as const) expect(await folderAllowed(c, '/a/file', p)).toBe(false);
-  await expect(requireFolder(c, '/unknown', 'read')).rejects.toMatchObject({code: 'not_found_or_not_allowed', status: 404});
+  await expect(requireFolder(c, '/unknown', 'read')).rejects.toMatchObject({code: 'access_denied', status: 403});
  });
 
  it.each(['read','write','delete'] as const)('keeps %s independent', async permission => {
@@ -136,9 +136,9 @@ describe('folder and named-secret grants', () => {
   await expect(replaceGrants(owner, a.id, 3, [grant('/a/', {expires_at: 1.5})], [])).rejects.toHaveProperty('code', 'invalid_grant_expiry');
  });
 
- it('always gates deletes and sends and applies additional folder rules', async () => {
+ it('always gates sends, defaults to free deletes and applies additional folder rules', async () => {
   const {c} = await fixture();
-  expect(await requiresReview(c, 'file.delete', '/a/file')).toBe(true);
+  expect(await requiresReview(c, 'file.delete', '/a/file')).toBe(false);
   expect(await requiresReview(c, 'proxy.request', 'service-a')).toBe(true);
   expect(await requiresReview(c, 'file.read', '/a/file')).toBe(false);
   await f.db.prepare("INSERT INTO approval_rules(id,operation,prefix,version,created_at) VALUES('read-a','file.read','/a/',1,0)").run();

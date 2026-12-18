@@ -1,10 +1,11 @@
 import { actionAccess, actionActor, actionInput, actionScopeSQL, actionSummary, authoritySQL, verifyAction } from './action-records';
-import { active, requireFolder, requireOwner, requireSecret } from './auth';
+import { accessPredicate, grantSummary } from './access';
+import { active, requireOwner, requireSecret } from './auth';
 import { audit, auditStatement } from './audit';
 import { readAudit } from './audit-query';
 import { DAY, executeFileAction } from './file-actions';
 import { changedOne, storageError } from './file-transaction';
-import { current, download, fileBytes, fileMetadata, listFiles, pageLimit } from './files';
+import { current, download, fileBytes, fileMetadata, listFiles, pageLimit, readablePaths } from './files';
 import { executeProxy, finishAttempt } from './proxy';
 import { listSecrets } from './secrets';
 import { base64, bytes, canonical, open, seal, unbase64 } from './security';
@@ -67,8 +68,11 @@ export async function listActions(c: Context,limit=50,cursor?: string) {
    created=v.created;after=v.after;
   }catch{assert(false,'invalid_cursor');}
  }
+ // A known ID can be polled with the original permission. Discovery also
+ // needs read, or a write-only grant could enumerate old paths and revisions.
  const rows=await all(c,`SELECT a.id,a.approval_id,a.status,a.expires_at,a.result_revision,a.result_metadata,a.error_code,a.result_expires_at,a.operation,a.target,a.created_at
   FROM actions a WHERE a.agent_id=? AND ${actionScopeSQL}
+  AND (a.operation NOT IN ('file.write','file.delete') OR ${accessPredicate('read','a.agent_id','a.target')})
   AND (a.created_at<? OR (a.created_at=? AND a.id<?)) ORDER BY a.created_at DESC,a.id DESC LIMIT ?`,c.actor.agentId,created,created,after,limit+1);
  const page=rows.slice(0,limit),last=page.at(-1);
  const next=rows.length>limit?base64(bytes(JSON.stringify(await seal(c.env,'actions.cursor',identity,1,
@@ -94,7 +98,8 @@ export async function listApprovals(c: Context,state='pending',limit=50,after=0)
  assert(Number.isSafeInteger(after)&&after>=0,'invalid_cursor');
  const rows=await all(c,`SELECT p.id AS approval_id,p.state AS approval_state,a.id,a.operation,a.target,a.digest,a.status,a.created_at,a.expires_at,g.name AS agent_name,t.label AS token_label
   FROM approvals p JOIN actions a ON a.id=p.action_id LEFT JOIN agents g ON g.id=a.agent_id LEFT JOIN agent_tokens t ON t.id=a.token_id
-  WHERE (?='all' OR p.state=?) ORDER BY a.created_at,a.id LIMIT ? OFFSET ?`,state,state,limit,after);
+  WHERE (?='all' OR p.state=?) AND (a.operation NOT IN ('secrets.list','proxy.request') OR (SELECT keys_enabled FROM settings WHERE id=1)=1)
+  ORDER BY a.created_at,a.id LIMIT ? OFFSET ?`,state,state,limit,after);
  await audit(c,'approvals.list','/','allow','listed'); return {approvals:rows};
 }
 async function approvalAction(c: Context,id: string) {
@@ -105,7 +110,7 @@ async function approvalAction(c: Context,id: string) {
 async function verified(c: Context,a: Row) {
  try {return await verifyAction(c,a);}
  catch(error) {
-  if(error instanceof LockerError && ['action_integrity_error','content_integrity_error','content_unavailable','revision_conflict','policy_changed','secret_changed','credential_revoked','not_found_or_not_allowed','encrypted_record_unavailable'].includes(error.code)) {
+  if(error instanceof LockerError && ['action_integrity_error','content_integrity_error','content_unavailable','revision_conflict','policy_changed','secret_changed','credential_revoked','agent_disabled','access_denied','feature_disabled','not_found_or_not_allowed','encrypted_record_unavailable'].includes(error.code)) {
    await transition(c,a,'invalidated',error.code);
   }
   throw error;
@@ -116,7 +121,7 @@ export async function reviewApproval(c: Context,id: string) {
  const input=['pending','ready'].includes(a.status)?(await verified(c,a)).input:await actionInput(c,a);
  const agent=await one(c,'SELECT name,description FROM agents WHERE id=?',a.agent_id);
  const token=await one(c,'SELECT label,expires_at FROM agent_tokens WHERE id=?',a.token_id);
- const scope=a.agent_id?{folders:await all(c,`SELECT prefix,read,write,"delete",expires_at FROM folder_grants WHERE agent_id=? AND (expires_at IS NULL OR expires_at>${NOW})`,a.agent_id),
+ const scope=a.agent_id?{...await grantSummary(await actionActor(c,a)),
   secrets:await all(c,`SELECT g.secret_id,s.name,g.expires_at FROM secret_grants g JOIN secrets s ON s.id=g.secret_id WHERE g.agent_id=? AND s.enabled=1 AND (g.expires_at IS NULL OR g.expires_at>${NOW})`,a.agent_id)}:null;
  await audit(c,'approval.review',a.target,'allow','read',{actionId:a.id,approvalId:id,metadata:{digest:a.digest}});
  return {...actionSummary(a),digest:a.digest,operation:a.operation,target:a.target,input,agent,token,scope,created_at:a.created_at,digest_context:{config_version:a.config_version,agent_id:a.agent_id,token_id:a.token_id}};
@@ -207,7 +212,7 @@ async function executeRead(c: Context,a: Row,input: any) {
   await fileBytes(c,input.revision);
   result=input.parameters.metadata?fileMetadata(f):{revision:input.revision,hash:input.hash,length:input.length};
  } else if(a.operation==='secrets.list')result=await listSecrets(c,input.parameters?.limit,input.parameters?.cursor);
- else {assert(a.operation==='files.list','invalid_operation');result=await listFiles(c,a.target,input.parameters.limit,input.parameters.cursor);}
+ else {assert(a.operation==='files.list','invalid_operation');result=await listFiles(c,a.target,input.parameters.limit,input.parameters.cursor,false,input.parameters.q);}
  const encrypted=await seal(c.env,'action.result',a.id,1,canonical(result));
  await c.env.DB.batch([
   statement(c,`UPDATE actions AS a SET status='succeeded',result_cipher=?,result_nonce=?,result_key_version=?,result_metadata=?,updated_at=${NOW},result_expires_at=${NOW}+? WHERE id=? AND status='executing' AND claim_id=? AND ${authoritySQL}`,
@@ -220,7 +225,7 @@ async function executeRead(c: Context,a: Row,input: any) {
 export async function actionResult(c: Context,id: string,fileLimit=LIMITS.file) {
  const a=await one(c,'SELECT * FROM actions WHERE id=?',id); assert(a,'not_found_or_not_allowed',404); await actionAccess(c,a);
  assert(a.status==='succeeded','result_not_ready',409);
- if(c.actor.kind!=='owner'&&['files.list','secrets.list'].includes(a.operation))assert(await one(c,'SELECT 1 FROM settings WHERE id=1 AND config_version=?',a.config_version),'not_found_or_not_allowed',404);
+ if(c.actor.kind!=='owner'&&a.operation==='secrets.list')assert(await one(c,'SELECT 1 FROM settings WHERE id=1 AND config_version=?',a.config_version),'not_found_or_not_allowed',404);
  assert(await one(c,`SELECT 1 FROM actions WHERE id=? AND result_expires_at>${NOW}`,id),'result_expired',410);
  await audit(c,'action.result.read',a.target,'allow','intent',{actionId:id});
  let response: Response;
@@ -229,7 +234,12 @@ export async function actionResult(c: Context,id: string,fileLimit=LIMITS.file) 
  } else if(a.result_cipher) {
   const result=JSON.parse(await open(c.env,'action.result',id,1,a.result_cipher,a.result_nonce,a.result_key_version));
   if(c.actor.kind!=='owner') {
-   if(a.operation==='files.list')for(const file of result.files)await requireFolder(c,file.path,'read');
+   if(a.operation==='files.list') {
+    // Filter the retained snapshot, never rerun the listing against newly published files.
+    const paths=await readablePaths(c,result.files.map((f:Row)=>f.path));
+    if(paths.size!==result.files.length || !(await one(c,'SELECT 1 FROM settings WHERE id=1 AND config_version=?',a.config_version)))result.cursor=null;
+    result.files=result.files.filter((f:Row)=>paths.has(f.path));
+   }
    if(a.operation==='secrets.list')for(const secret of result.secrets)await requireSecret(c,secret.name);
   }
   response=json({...result,request_id:c.requestId});

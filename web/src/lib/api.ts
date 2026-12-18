@@ -1,6 +1,6 @@
 export type ActionState = 'pending' | 'ready' | 'executing' | 'succeeded' | 'failed' | 'unknown' | 'denied' | 'expired' | 'invalidated';
 export interface Session {
- setup_complete: boolean; public_origin: string; approval_ttl: number; quota_bytes: number; retention_ms: number;
+ setup_complete: boolean; keys_enabled: boolean; public_origin: string; approval_ttl: number; quota_bytes: number; retention_ms: number;
 }
 export interface Overview {
  pending_count: number; oldest_pending_at: number | null; pending_version: string; event_cursor: number;
@@ -47,7 +47,24 @@ export interface KeyDetails extends KeyMetadata {
  agents: {id: string; name: string; status: string; expires_at: number | null}[];
 }
 export interface KeyInput {name: string; hosts: string[]; injection_header: string; scheme: 'bearer' | 'plain'; enabled: boolean; value?: string}
+export type Bits = Record<'read' | 'write' | 'delete', boolean>;
+export type ShareLevel = 'none' | 'blocked' | 'read' | 'edit';
+export type ShareChange = {agentId: string} & (
+ | {level: 'read' | 'edit'; expiresAt?: number | null}
+ | {level: 'none' | 'blocked'; expiresAt?: never}
+);
+export interface ShareRow {
+ agentId: string; name: string; status: 'enabled' | 'disabled'; level: ShareLevel | 'custom'; expiresAt: number | null;
+ bits: Bits; effective: Bits; inherited: Bits;
+ via: {resource: string; effect: 'allow' | 'deny'; lock?: true}[];
+}
+export interface ShareState {
+ version: number; resource: string; kind: 'file' | 'folder'; locked: boolean;
+ askBefore: {on: boolean; inheritedFrom: string | null}; agents: ShareRow[];
+}
+export type ShareUpdate = {changes: ShareChange[]} | {locked: boolean} | {askBeforeDestructive: boolean};
 export interface FileEntry {
+ locked: boolean; shared: boolean; agent_name?: string | null;
  path: string; revision: string; length: number | null; hash: string | null; media_type: string | null;
  agent_id: string | null; token_id: string | null; author_kind: string | null; modified_at: number; deleted_at: number | null;
 }
@@ -61,7 +78,7 @@ export interface AuditEvent {
  token_id: string | null; agent_id: string | null; approval_id: string | null; attempt_id: string | null; batch_id: string | null; metadata: string;
 }
 export interface Settings extends Omit<Session, 'setup_complete'> {version: number; maintenance: boolean; updated_at: number}
-export interface PolicyRule {operation: 'file.read' | 'file.write' | 'files.list' | 'secrets.list'; prefix?: string | null; secret_id?: string | null}
+export interface PolicyRule {operation: 'file.read' | 'file.write' | 'file.delete' | 'file.replace' | 'files.list' | 'secrets.list'; prefix?: string | null; secret_id?: string | null}
 export interface Policy {version: number; mandatory: string[]; rules: PolicyRule[]}
 
 export class ApiError extends Error {
@@ -139,6 +156,13 @@ export class OwnerApi {
  saveGrants(id: string, expected_version: number, folders: FolderGrant[], secrets: KeyGrant[]) {
   return this.request<{version: number}>(`agents/${encodeURIComponent(id)}/grants`, {method: 'PUT', body: {expected_version, folders, secrets}});
  }
+ access(resource: string, signal: AbortSignal) {return this.request<ShareState>('access?' + new URLSearchParams({resource}), {signal});}
+ share(expectedVersion: number, resource: string, update: ShareUpdate) {
+  return this.request<{version: number}>('access', {method: 'PUT', body: {expectedVersion, resource, ...update}});
+ }
+ agentAccess(id: string, signal: AbortSignal) {
+  return this.request<{rules: {resource: string; effect: 'allow' | 'deny'}[]}>(`agents/${encodeURIComponent(id)}/access`, {signal});
+ }
  files(prefix: string, cursor: string | null, signal: AbortSignal) {return this.request<{files: FileEntry[]; cursor: string | null}>('files?' + new URLSearchParams({prefix, limit: '50', ...(cursor ? {cursor} : {})}), {signal});}
  revisions(path: string, cursor: string | null, signal: AbortSignal) {return this.request<{revisions: FileRevision[]; cursor: string | null}>('files/revisions?' + new URLSearchParams({path, limit: '50', ...(cursor ? {cursor} : {})}), {signal});}
  upload(path: string, bytes: Uint8Array, mediaType: string, revision?: string, digest?: string) {
@@ -147,15 +171,17 @@ export class OwnerApi {
  }
  deleteFile(file: FileEntry) {return this.request<FileResult>('files/content?' + new URLSearchParams({path: file.path}), {method: 'DELETE', action: true, headers: {'if-match': '"' + file.revision + '"', 'x-confirm-revision': file.revision}});}
  restore(source_revision: string, expected_revision: string) {return this.request<FileResult>('files/restore', {method: 'POST', action: true, body: {source_revision, expected_revision}});}
- async fileDownload(path: string, revision?: string) {return this.blob(revision ? `files/revisions/${encodeURIComponent(revision)}/content` : 'files/content?' + new URLSearchParams({path}));}
+ async fileDownload(path: string, revision?: string, signal?: AbortSignal) {
+  return this.blob(revision ? `files/revisions/${encodeURIComponent(revision)}/content` : 'files/content?' + new URLSearchParams({path}), signal);
+ }
  keys(cursor: string | null, signal: AbortSignal) {return this.request<{secrets: KeyDetails[]; cursor: string | null}>('secrets?' + new URLSearchParams({limit: '50', ...(cursor ? {cursor} : {})}), {signal});}
  saveKey(input: KeyInput, target?: Pick<KeyDetails, 'id' | 'version'>) {return this.request<Omit<KeyDetails, 'agents'>>(target ? 'secrets/' + encodeURIComponent(target.id) : 'secrets', {method: target ? 'PUT' : 'POST', body: {...input, ...(target ? {expected_version: target.version} : {})}});}
  disableKey(id: string, expected_version: number) {return this.request<Omit<KeyDetails, 'agents'>>(`secrets/${encodeURIComponent(id)}/disable`, {method: 'POST', body: {expected_version}});}
  audit(params: string, cursor: number | null, signal: AbortSignal) {return this.request<{events: AuditEvent[]; next_cursor: number | null}>('audit?' + params + (cursor ? '&cursor=' + cursor : ''), {signal});}
  exportAudit(params: string, format: 'jsonl' | 'csv') {return this.blob('audit/export?' + params + '&format=' + format);}
- private async blob(path: string) {const response = await this.request<Response>(path, {raw: true}); const blob = await response.blob(); this.controller.signal.throwIfAborted(); return blob;}
+ private async blob(path: string, signal?: AbortSignal) {const response = await this.request<Response>(path, {raw: true, signal}); const blob = await response.blob(); this.controller.signal.throwIfAborted(); return blob;}
  settings(signal: AbortSignal) {return this.request<Settings>('settings', {signal});}
- saveSettings(expected_version: number, input: Pick<Settings, 'approval_ttl' | 'quota_bytes' | 'retention_ms' | 'maintenance'>) {return this.request<{version: number}>('settings', {method: 'PATCH', body: {expected_version, ...input}});}
+ saveSettings(expected_version: number, input: Partial<Pick<Settings, 'approval_ttl' | 'quota_bytes' | 'retention_ms' | 'maintenance' | 'keys_enabled'>>) {return this.request<{version: number}>('settings', {method: 'PATCH', body: {expected_version, ...input}});}
  policy(signal: AbortSignal) {return this.request<Policy>('policy', {signal});}
  savePolicy(expected_version: number, rules: PolicyRule[]) {return this.request<{version: number}>('policy', {method: 'PUT', body: {expected_version, rules}});}
  async allKeys(signal: AbortSignal) {

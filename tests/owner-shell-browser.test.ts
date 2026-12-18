@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { chromium, expect as ui, type Browser, type Page } from '@playwright/test';
-import { database, bearer } from './helpers';
+import { askEverywhere, database, bearer } from './helpers';
 import { browserMatrix, captureScreen, expectNoPageOverflow } from './browser-helpers';
 import { key } from './approval-helpers';
 import { createAgent, issueToken, replaceGrants, setAgentStatus } from '../src/agents';
@@ -16,7 +16,8 @@ describe.each(browserMatrix)('Owner shell and screenshot gallery at $width px in
  let errors: string[];
  beforeAll(async () => {
   f = await database(true, true, undefined, origin);
-  browser = await chromium.launch({headless: true});
+  await askEverywhere(f.db);
+  browser = await chromium.launch({headless: true, args: ['--disable-features=MacAppCodeSignClone']});
   const agent = await createAgent(f.context(), 'Coding assistant', 'Maintains project notes and drafts.');
   const token = await issueToken(f.context(), agent.id, 'Update project notes');
   const secret = await saveSecret(f.context(), {name: 'mail-service', value: 'disposable-gallery-key', hosts: ['api.example.com'], injection_header: 'Authorization', scheme: 'bearer'});
@@ -47,12 +48,19 @@ describe.each(browserMatrix)('Owner shell and screenshot gallery at $width px in
  });
  afterAll(async () => {await browser?.close(); await f?.runtime.dispose();});
  async function login() {
-  await page.goto(origin); await page.getByLabel('Owner token', {exact: true}).fill(f.env.OWNER_TOKEN);
+  await page.goto(origin + '/approvals'); await page.getByLabel('Owner token', {exact: true}).fill(f.env.OWNER_TOKEN);
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
  }
  async function nav(name: string) {
   if (width === 390) await page.getByRole('button', {name: 'Open navigation'}).click();
-  await page.getByRole('link', name === 'Approvals' ? {name: /^Approvals/} : {name, exact: true}).click();
+  if (name === 'Keys' || name === 'Policy') {
+   await page.getByRole('link', {name: 'Settings', exact: true}).click();
+   await page.getByRole('link', {name: name === 'Keys' ? 'Keys' : 'Extra approval rules', exact: true}).click();
+  } else if (name === 'Audit log') {
+   await page.getByRole('link', {name: /^Activity/}).click();
+   await page.getByRole('link', {name: /^Needs you/}).click();
+   await page.getByRole('link', {name: 'Audit log'}).click();
+  } else await page.getByRole('link', {name, exact: true}).click();
   await ui(page.getByRole('heading', {name, exact: true, level: 1})).toBeVisible();
  }
  const shot = (screen: string) => captureScreen(page, screen, width, theme);
@@ -73,12 +81,14 @@ describe.each(browserMatrix)('Owner shell and screenshot gallery at $width px in
   await shot('agents');
   await page.getByRole('button', {name: 'Manage Coding assistant', exact: true}).click(); await ui(page.locator('#grant-editor')).toContainText('/work/'); await shot('agent-grants');
   await page.keyboard.press('Escape');
-  await nav('Files'); await ui(page.locator('#file-list article')).toHaveCount(2); await shot('files');
-  await page.locator('#file-list article').filter({hasText: '/work/project-notes.txt'}).getByRole('button', {name: 'Revisions and restore', exact: true}).click();
+  await nav('Files'); await page.getByRole('button', {name: 'Open /work/'}).click();
+  await ui(page.locator('#file-list .file-row')).toHaveCount(2); await shot('files');
+  await page.getByRole('button', {name: 'Open /work/project-notes.txt'}).click();
+  await page.getByRole('button', {name: 'Revisions and restore', exact: true}).click();
   await ui(page.locator('#file-history')).toContainText('Restore deadline:'); await shot('file-history');
   await nav('Keys'); await ui(page.locator('#secret-list')).toContainText('mail-service'); await shot('keys');
   await nav('Policy'); await ui(page.locator('#policy-version')).toContainText('Mandatory approvals');
-  await page.getByRole('button', {name: 'Add rule', exact: true}).click(); await page.locator('#policy-rules').getByLabel('Folder prefix').fill('/work/private/'); await shot('policy');
+  await page.getByRole('button', {name: 'Add rule', exact: true}).click(); await page.locator('#policy-rules').getByLabel('Folder prefix').last().fill('/work/private/'); await shot('policy');
   await nav('Audit log'); await page.locator('#audit-filter').getByLabel('Operation', {exact: true}).fill('proxy.request');
   await page.getByRole('button', {name: 'Apply filters', exact: true}).click(); await ui(page.locator('#audit-events tbody tr')).toHaveCount(1);
   expect(await page.locator('#audit-events .table-container').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -106,11 +116,11 @@ describe.each(browserMatrix)('Owner shell and screenshot gallery at $width px in
    await page.keyboard.press('Escape'); await ui(menu).toBeFocused(); await page.keyboard.press('Enter');
   }
   const files = page.getByRole('link', {name: 'Files', exact: true});
-  await files.focus(); await page.keyboard.press('Enter'); await ui(page.getByRole('heading', {name: 'Upload a new file', exact: true})).toBeVisible();
+  await files.focus(); await page.keyboard.press('Enter'); await ui(page.getByText('Upload', {exact: true})).toBeVisible();
   await ui(page.getByRole('dialog')).toHaveCount(0); expect(chunks.some(url => /\/assets\/files-/.test(url))).toBe(true);
   if (width === 1280) await ui(files).toHaveAttribute('aria-current', 'page');
   await page.goBack(); await ui(page.getByRole('heading', {name: 'Review requests', exact: true})).toBeVisible();
-  await page.goForward(); await ui(page.getByRole('heading', {name: 'Upload a new file', exact: true})).toBeVisible();
+  await page.goForward(); await ui(page.getByText('Upload', {exact: true})).toBeVisible();
   await expectNoPageOverflow(page);
   await page.emulateMedia({colorScheme: theme === 'dark' ? 'light' : 'dark'});
   await ui(page.locator('html')).toHaveClass(theme === 'dark' ? /^$/ : /dark/);

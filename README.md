@@ -2,9 +2,11 @@
 
 Files and keys for one person running several AI agents.
 
-Give each agent its own login. Grant access to a folder or a named key. See who
-read a file, changed it, or asked to send a request. Deletes, replacements, and
-outbound requests wait for your approval in the web app at your deployment URL.
+Give each agent its own login. Share a folder or a single file. Lock a file
+to stop all agents. Each write creates a revision, and deleted files can be
+restored while history is retained. Turn on **Ask before delete or overwrite**
+for folders that need review. Existing lockers keep review enabled at the root.
+**Settings → Keys (advanced)** enables the proxy. Every send needs approval.
 
 Each owner runs a separate Cloudflare Worker with D1 and a private R2 bucket.
 There is no shared service or inbox. The code and docs use the [MIT license](LICENSE).
@@ -12,11 +14,11 @@ There is no shared service or inbox. The code and docs use the [MIT license](LIC
 This is a work in progress. The file API, approvals, encrypted secrets proxy,
 owner web app, remote MCP server, SDK, and CLI have local tests. The app includes
 file history and restore, secret management, policy, settings, and approval review.
-The React workspace includes approvals, agents, task tokens, grants, files, keys,
-audit, policy, and settings.
+The workspace opens in Files. Use Share to manage access and Activity to
+review requests and inspect the audit trail.
 Use the sidebar on desktop or the navigation button on a phone. The app follows
-your system theme. You can choose light or dark in the navigation. The pending
-count and last refresh time stay visible as you move between screens.
+your system theme. You can choose light or dark in the navigation. A warning
+appears when activity is stale.
 Deployment scripts and a local smoke check are included. A fresh-account
 Cloudflare deployment check is still needed.
 See [PROGRESS.md](PROGRESS.md).
@@ -45,7 +47,7 @@ and the opt-in smoke test. Fresh-account button deployment remains unverified.
 
 ## What an agent can do
 
-- Read and write files under its granted folder prefixes.
+- List, search, read and write within file and folder permissions.
 - Request deletion of one exact file revision.
 - Use a named key to send an HTTPS request to an allowed host.
 - Poll its own requests and fetch retained results.
@@ -55,7 +57,8 @@ The Worker decrypts a key, adds it to the outgoing request, and records the
 result. All sends need review, including GET and HEAD. The allowed service
 receives the key, so only allow hosts you trust.
 
-Folder read, write, and delete permissions are separate. Grants add together.
+Read, write, and delete permissions are separate. Allows add together.
+A block on any matching path wins over all allows.
 An agent cannot change its grants, approve its own requests, or edit the audit
 log. Owners can revoke one agent without replacing every agent's credentials.
 
@@ -112,7 +115,8 @@ check uses the real official client against a disposable local Worker. The build
 command is a Wrangler dry-run. These commands do not deploy. Chromium may need
 system libraries on a fresh Linux machine.
 `npm run test:browser` runs the Chromium flows at 1280px and 390px in light and
-dark. It saves screenshots beside the checkout in `../agentlocker-shots/`.
+dark. The gallery goes in `test-results/owner-gallery/`. Recreate the
+[Phase 0 screenshots](docs/screenshots/phase0/) with `npm run screenshots`.
 
 See [local development](docs/development.md) for running your own local locker.
 Read [AGENTS.md](AGENTS.md) before changing the code.

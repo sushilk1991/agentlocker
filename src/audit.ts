@@ -8,7 +8,7 @@ export interface AuditExtra {
 
 // Only summaries belong here. Full requests and responses use encrypted action records.
 const metadataFields = new Set([
- 'revision', 'source_revision', 'length', 'hash', 'secret_id', 'secret_name',
+ 'denied_by', 'agent_id', 'level', 'revision', 'source_revision', 'length', 'hash', 'secret_id', 'secret_name',
  'secret_version', 'method', 'hostname', 'digest', 'upstream_status',
  'original_request_id', 'decision_request_id', 'version', 'expires_at',
 ]);
@@ -34,6 +34,12 @@ export function auditStatement(c: Context, operation: string, target: string, de
   c.requestId, extra.actionId, extra.approvalId, extra.attemptId, extra.batchId,
   c.actor.kind, c.actor.agentId, c.actor.tokenId, c.actor.name, operation, target,
   decision, result, extra.status, extra.reason ?? result, JSON.stringify(metadata));
+}
+
+export async function auditDenial(c: Context, operation: string, target: string, failure: LockerError) {
+ await audit(failure.identity ? {...c,actor:failure.identity} : c,operation,target,'deny',failure.code,{
+  status:failure.status,metadata:failure.deniedBy ? {denied_by:failure.deniedBy} : {},
+ });
 }
 
 export async function audit(c: Context, operation: string, target: string, decision: string, result: string, extra: AuditExtra = {}) {

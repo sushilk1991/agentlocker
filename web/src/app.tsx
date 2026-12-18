@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster, toast } from 'sonner';
 import { OwnerApi, type Session } from './lib/api';
@@ -46,18 +46,20 @@ function Workspace() {
  }
  return <QueryClientProvider client={queryClient}>
   {!session ? <div className="auth-layout"><div className="auth-top"><Brand /><ThemeToggle /></div><main id="main" className="auth-card">
-   <span className="eyebrow">OWNER WORKSPACE</span><h1>Sign in to your locker</h1><p>Review your agents’ requests and stay in control of what happens next.</p>
+   <span className="eyebrow">OWNER WORKSPACE</span><h1>Sign in to your locker</h1><p>Read your files and manage what your agents can access.</p>
    <form onSubmit={signIn}><label htmlFor="owner-token">Owner token</label><input id="owner-token" name="token" type="password" autoComplete="off" required spellCheck={false} autoFocus />
     <p className="hint">Use the token saved during deployment. It stays in this tab’s memory. Reloading signs you out.</p><Button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button></form>
    <p id="notice" role="status" className={notice ? "warning" : undefined}>{notice}</p><details><summary>First time here?</summary><p>Set OWNER_TOKEN and a separate LOCKER_ENCRYPTION_KEY as Worker secrets. Keep your owner token in a password manager and an offline copy of your encryption key and its version.</p><p>Replace a lost owner token through Cloudflare or Wrangler.</p></details>
-  </main></div> : <SessionContext.Provider value={{api: session.api, signOut}}>
+  </main></div> : <SessionContext.Provider value={{api: session.api, signOut, keysEnabled: session.data.keys_enabled,
+   setKeysEnabled: keys_enabled => setSession(current => current?.api === session.api && current.data.keys_enabled !== keys_enabled ? {...current, data: {...current.data, keys_enabled}} : current)}}>
    {!session.data.setup_complete ? <div className="auth-layout"><Setup session={session.data} api={session.api} onDone={() => setSession({...session, data: {...session.data, setup_complete: true}})} signOut={signOut} /></div> :
     <Suspense fallback={<main className="page"><Skeleton /></main>}><Routes><Route element={<Shell />}>
-     <Route index element={<Navigate to="/approvals" replace />} /><Route path="approvals" element={<Approvals />} />
+     <Route index element={<Navigate to="/files" replace />} /><Route path="approvals" element={<Approvals />} />
      <Route path="agents" element={<Agents />} />
-     <Route path="files" element={<Files />} /><Route path="secrets" element={<Keys />} />
+     <Route path="files" element={<Files />} /><Route path="secrets" element={session.data.keys_enabled ? <Keys /> : <p className="page-description">Keys are off. <Link className="text-link" to="/settings#keys">Turn on in Settings</Link></p>} />
+     <Route path="activity" element={<Audit />} />
      <Route path="audit" element={<Audit />} /><Route path="settings" element={<Settings />} /><Route path="policy" element={<Policy />} />
-     <Route path="*" element={<Navigate to="/approvals" replace />} />
+     <Route path="*" element={<Navigate to="/files" replace />} />
     </Route></Routes></Suspense>}
   </SessionContext.Provider>}
   <Toaster key={session ? 'private' : 'public'} position="bottom-right" toastOptions={{unstyled: true}} />
