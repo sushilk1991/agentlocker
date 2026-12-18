@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, FileText, Folder, Lock, Share2, Upload, Users } from 'lucide-react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import type { DraftContext } from '../components/shell';
@@ -17,8 +17,10 @@ import { ConfirmDialog } from '../components/ui/confirm-dialog';
 export default function Files() {
  const {api} = useSession(), client = useQueryClient(), task = useOwnerTask();
  const [params, setParams] = useSearchParams();
- const prefix = params.get('prefix') ?? '/', selected = params.get('file');
- const [sharing, setSharing] = useState<string>(), [sort, setSort] = useState('name');
+ const selected = params.get('open') ?? params.get('file');
+ const prefix = params.get('prefix') ?? (selected ? selected.slice(0,selected.lastIndexOf('/')+1) : '/');
+ const [sharedPath, setSharing] = useState<string>(), [sort, setSort] = useState('name');
+ const sharing = sharedPath ?? (params.get('share')==='1' ? selected : null);
  const {edit, setEdit} = useOutletContext<DraftContext>();
  const [target, setTarget] = useState<FileEntry>();
  const [confirm, setConfirm] = useState<{description: string; run: () => Promise<void>}>();
@@ -68,9 +70,12 @@ export default function Files() {
   else folders.add(entry.path.slice(0, slash + 1));
  }
  if (sort === 'modified') items.sort((a, b) => b.modified_at - a.modified_at);
- // Keep an active editor mounted even if new entries push its row past
- // the end of the current list page during a refresh.
- const current = items.find(file => file.path === selected) ?? (edit?.file.path === selected ? edit.file : undefined);
+ const listed = items.find(file => file.path === selected);
+ // A deep link can land past the first page of its folder. Until the exact
+ // entry loads, keep an active editor mounted on its snapshot.
+ const exact = useQuery({queryKey: ['files','metadata',selected], enabled: !!selected && !listed && !!files.data,
+  queryFn: ({signal}) => api.fileMetadata(selected!,signal), gcTime: 0});
+ const current = listed ?? exact.data ?? (edit?.file.path === selected ? edit.file : undefined);
  const rowShortcut = (path: string) => ({
   onContextMenu: (event: React.MouseEvent) => {event.preventDefault(); setSharing(path);},
   onKeyDown: (event: React.KeyboardEvent) => {
@@ -110,7 +115,7 @@ export default function Files() {
     }}><div><label htmlFor="file-prefix">Folder prefix</label><input id="file-prefix" name="prefix" key={prefix} defaultValue={prefix} required /></div><Button variant="outline" disabled={task.busy}>Browse files</Button></form>
    </details>
   </div>
-  <p id="notice" role="status" className={task.error ? 'warning' : 'management-notice'}>{task.error || task.message}</p>
+  <p id="notice" role="status" className={task.error ? 'warning' : 'management-notice'}>{task.error || task.message || (exact.error && visibleText(exact.error.message))}</p>
   <div className={'drive' + (current ? ' has-file' : '')}>
    <section className="file-browser" aria-label="Folders and files">
     <div className="folder-header">
@@ -155,7 +160,10 @@ export default function Files() {
      if (input.current) {input.current.value = ''; input.current.focus();}
     }} /> : <div className="no-selection"><FileText size={24} /><p>Select a file to read it.</p></div>}
   </div>
-  {sharing && <Share resource={sharing} close={() => setSharing(undefined)} />}
+  {sharing && <Share resource={sharing} close={() => {
+   setSharing(undefined);
+   if (params.has('share')) {const next=new URLSearchParams(params); next.delete('share'); setParams(next,{replace:true});}
+  }} />}
   {confirm && <ConfirmDialog description={confirm.description} onCancel={() => setConfirm(undefined)} onConfirm={() => {const action = confirm.run; setConfirm(undefined); void action();}} />}
  </>;
 }

@@ -17,6 +17,7 @@ let f:Awaited<ReturnType<typeof database>>, agent:Awaited<ReturnType<typeof setu
 let sdk:AgentLocker, owner:HttpClient, dir:string, origin:string;
 const outbound:{auth:string|null;body:string}[]=[];
 async function port() {
+ if(process.env.AL_TEST_PORT_BASE)return Number(process.env.AL_TEST_PORT_BASE)+6;
  const server=createServer();await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
  const number=(server.address() as {port:number}).port;await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));return number;
 }
@@ -82,6 +83,21 @@ describe('published client flows against the bundled Worker over HTTP',()=>{
   expect((await cli(['files','get','/mine/cli','--output',output])).code).toBe(0);expect(await readFile(output)).toEqual(bytes);
   const denied=await cli(['files','get','/mine/cli','--output',join(dir,'other')],other.t.token);expect(denied.code).toBe(1);expect(denied.value.error.code).toBe('access_denied');
   await expect(new AgentLocker({base_url:origin,token:other.t.token}).files.metadata('/mine/cli')).rejects.toMatchObject({status:403,code:'access_denied'});
+ });
+ it('uses the indexed search API from SDK and CLI and honors a block on the next call',async()=>{
+  const path='/mine/recipe.md';
+  await sdk.files.write(path,new TextEncoder().encode('Cinnamon rolls'),{media_type:'text/markdown',create_only:true,idempotency_key:key()});
+  const args=['search','cinna','--prefix','/mine/','--agent',agent.a.id,'--type','md','--change','created','--from','0','--to',String(Date.now()+10000)];
+  const result=await cli(args);
+  expect(result.code).toBe(0);expect(result.value.files).toMatchObject([{path,highlights:[[0,8]]}]);
+  expect(await sdk.search('cinna',{type:'md'})).toMatchObject({files:[{path}]});
+  const blocked=await owner.json<any>('/api/v1/owner/access?resource='+encodeURIComponent(path));
+  await owner.json('/api/v1/owner/access',{method:'PUT',headers:{'content-type':'application/json'},
+   body:JSON.stringify({resource:path,expectedVersion:blocked.version,changes:[{agentId:agent.a.id,level:'blocked'}]})},{idempotency_key:key()});
+  for(const response of [(await cli(args)).value,await sdk.search('cinna'),(await cli(['search','cinna'],other.t.token)).value]) {
+   const {request_id,idempotency_key,...data}=response;
+   expect(data).toEqual({files:[],cursor:null});
+  }
  });
  it('lists actions and pages granted secrets through the real SDK and built CLI',async()=>{
   const actions=await sdk.actions.list({limit:1});expect(actions.actions).toHaveLength(1);expect(actions.cursor).toEqual(expect.any(String));

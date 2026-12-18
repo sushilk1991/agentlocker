@@ -10,7 +10,7 @@ export interface Identity extends Envelope {
  grants: { folders: FolderGrant[]; files?: (Omit<FolderGrant,'prefix'> & {path:string})[]; secrets: {id: string; name: string; read: boolean | number; expires_at: number | null}[] };
 }
 export interface FileMetadata {
- snippet?: string;
+ snippet?: string; highlights?: [number,number][]; created_at?: number;
  path: string; revision: string; length: number; hash: string; media_type: string;
  agent_id: string | null; token_id: string | null; author_kind: string;
  modified_at: number; deleted_at: number | null;
@@ -36,6 +36,9 @@ export type ActionSummary = { [S in ActionStatus]: Omit<ActionFields, 'request_i
 export type FileList = Envelope & { files: FileMetadata[]; cursor: string | null };
 export type SecretList = Envelope & { secrets: SecretMetadata[]; cursor: string | null };
 export interface Page { cursor?: string; limit?: number }
+export interface SearchOptions extends Page {
+ prefix?: string; agent?: string; type?: string; change?: 'created' | 'edited'; from?: number; to?: number;
+}
 export interface CallOptions { signal?: AbortSignal; timeout_ms?: number; idempotency_key?: string }
 export type MutationOptions = CallOptions & { idempotency_key: string };
 export type WriteOptions = MutationOptions & { media_type: string } & (

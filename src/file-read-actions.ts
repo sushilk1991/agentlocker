@@ -2,7 +2,8 @@ import { authorize, authorizeList, listNeedsReview } from './access';
 import { requiresReview } from './auth';
 import { audit, auditStatement } from './audit';
 import { changedOne, storageError } from './file-transaction';
-import { current } from './files';
+import { searchFiles, searchFilters, searchTerms } from './search';
+import { current, listFiles, pageLimit } from './files';
 import { idempotencyKey, DAY } from './file-actions';
 import { canonical, seal, sha } from './security';
 import { assert, Context, NOW, one, opaqueId, settings, statement } from './types';
@@ -13,6 +14,7 @@ export async function gateFileRead(c: Context, operation: 'file.read' | 'files.l
  key: string | null, parameters: Record<string, unknown> = {}) {
  if (operation === 'file.read') await authorize(c,'read',target);
  else await authorizeList(c,target);
+ const auditOperation=operation==='files.list' && parameters.q!==undefined?'files.search':operation;
  const gated = operation === 'files.list' ? await listNeedsReview(c,target) : await requiresReview(c,operation,target);
  if (!gated) return null;
  idempotencyKey(key!);
@@ -22,7 +24,7 @@ export async function gateFileRead(c: Context, operation: 'file.read' | 'files.l
    WHERE k.identity=? AND k.caller_key=? AND k.expires_at>${NOW}`, identity, key);
   if (!a) return null;
   assert(a.input_digest === submission, 'idempotency_conflict', 409);
-  await audit(c, operation, target, 'allow', 'replayed', {actionId: a.id});
+  await audit(c, auditOperation, target, 'allow', 'replayed', {actionId: a.id});
   return {id: a.id, approval_id: a.approval_id, status: a.status, expires_at: a.expires_at};
  };
  const existing = await replay(); if (existing) return existing;
@@ -43,11 +45,23 @@ export async function gateFileRead(c: Context, operation: 'file.read' | 'files.l
    s.config_version, f?.current_revision_id, f?.current_revision_id, approval, s.approval_ttl, s.config_version),
    ...changedOne(c),
    statement(c, `INSERT INTO approvals(id,action_id,state,created_at,expires_at) SELECT ?,id,'pending',created_at,expires_at FROM actions WHERE id=?`, approval, id),
-   auditStatement(c, operation, target, 'pending', 'accepted', {actionId: id, approvalId: approval, metadata: {digest}}),
+   auditStatement(c, auditOperation, target, 'pending', 'accepted', {actionId: id, approvalId: approval, metadata: {digest}}),
   ]);
  } catch (error) {
   const winner = await replay(); if (winner) return winner;
   storageError(error);
  }
  return {id, approval_id: approval, status: 'pending', expires_at: (await one(c, 'SELECT expires_at FROM actions WHERE id=?', id))!.expires_at};
+}
+
+// Keep the legacy list?q interface and the dedicated tool behind the same
+// approval gate. Bind every filter to the reviewed, encrypted parameters.
+export async function requestFiles(c:Context,prefix:string,key:string|null,input:Record<string,unknown>,search:boolean) {
+ const limit=Number(input.limit??50),cursor=input.cursor as string|undefined,q=input.q as string|undefined;
+ pageLimit(limit);
+ if(q!==undefined)searchTerms(q);
+ const parameters={limit,cursor,...(search?{q,filters:searchFilters(input)}:{})};
+ const gated=await gateFileRead(c,'files.list',prefix,key,parameters);
+ if(gated)return gated;
+ return search ? searchFiles(c,prefix,limit,cursor,q,parameters.filters) : listFiles(c,prefix,limit,cursor,c.actor.kind==='owner');
 }

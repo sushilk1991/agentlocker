@@ -93,7 +93,7 @@ try {
  const other=await connect(second.t.token);
  const tools=await client.listTools();
  assert.deepEqual(tools,JSON.parse(await readFile(new URL('../docs/mcp-tools.json',import.meta.url),'utf8')));
- assert.equal(tools.tools.length,9);
+ assert.equal(tools.tools.length,10);
  const schemas=new AjvJsonSchemaValidator();
  for(const tool of tools.tools) {
   assert.equal(tool.inputSchema.type,'object');assert.equal(tool.inputSchema.additionalProperties,false);
@@ -157,6 +157,19 @@ try {
  const upload=await fetch(r.origin+'/api/v1/files/content?path=/mine/http-large',{method:'PUT',headers:{authorization:`Bearer ${first.t.token}`,'if-none-match':'*','content-type':'application/octet-stream','idempotency-key':key()},body:Buffer.alloc(1024*1024+1,255)});assert(upload.ok);
  const largeRead=await rejected(client,'locker_file_read',{path:'/mine/http-large'},'inline_limit_exceeded');assert.match((largeRead.structuredContent as any).error.message,/\/api\/v1\/files\/content\?path=/);
  checked('identity, scoped files and secrets, binary bytes, strict inputs, idempotency, and 1 MiB boundary');
+
+ const lookup=async (q:string) => {
+  const {request_id,...result}=await call(client,'locker_search',{q,limit:1});
+  return result;
+ };
+ assert.equal((await lookup('binary')).files[0].path,writeArgs.path);
+ const lock=async(locked:boolean)=>owner('access','PUT',{resource:writeArgs.path,locked,expectedVersion:(await owner('settings')).version});
+ await lock(true);
+ assert.deepEqual(await lookup('binary'),await lookup('absent'));
+ assert.deepEqual(await lookup('binary'),{files:[],cursor:null});
+ await lock(false);
+ assert.equal((await lookup('binary')).files[0].path,writeArgs.path);
+ checked('indexed MCP search obeys immediate lock and unlock, with no hidden cursor or count');
 
  const deletion=await call(client,'locker_file_delete',{path:'/mine/binary',expected_revision:read.revision,idempotency_key:key()});
  assert.equal(deletion.status,'pending');assert(deletion.approval_id && deletion.expires_at>Date.now());

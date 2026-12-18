@@ -2,6 +2,7 @@ import { invalidateStatements } from './agents';
 import { accessPredicate, authorize, authorizeList } from './access';
 import { active, requireOwner, requiresReview } from './auth';
 import { audit, auditStatement } from './audit';
+import { indexStatements, passages } from './search-index';
 import { fileBytes } from './files';
 import { changedOne, storageError } from './file-transaction';
 import { canonical, open, path, seal, sha } from './security';
@@ -167,9 +168,11 @@ export async function executeFileAction(c: Context, id: string, claimId?: string
  const permission = input.operation === 'file.delete' ? 'delete' : 'write';
  await authorize(execution, permission, input.path);
  await audit(execution, input.operation, input.path, 'allow', 'intent', {actionId: id, metadata: {original_request_id: a.request_id}});
+ let chunks:string[]=[];
  if (input.revision) {
-  const {r} = await fileBytes(execution, input.revision);
+  const {r,data} = await fileBytes(execution, input.revision);
   assert(r.action_id === id && r.hash === input.hash && r.length === input.length && r.media_type === input.media_type, 'content_integrity_error', 503);
+  chunks=await passages(data,input.path,r.media_type);
  }
  const result = input.operation === 'file.delete' ? {path: input.path, deleted: true, revision: input.expected_revision} :
   {path: input.path, revision: input.revision, hash: input.hash, length: input.length};
@@ -191,9 +194,10 @@ export async function executeFileAction(c: Context, id: string, claimId?: string
    input.revision ?? input.expected_revision, input.path),
   statement(c, `UPDATE file_revisions SET retain_until=MAX(COALESCE(retain_until,0),${NOW}+(SELECT retention_ms FROM settings WHERE id=1)) WHERE id=?`, input.expected_revision),
   ...(input.revision ? [statement(c, `UPDATE file_revisions SET retain_until=NULL,published_at=${NOW} WHERE id=?`, input.revision)] : []),
+  ...indexStatements(c,input.path,input.revision,chunks),
   ...(claimId ? [statement(c, `UPDATE execution_attempts SET state='succeeded',completed_at=${NOW} WHERE id=? AND action_id=? AND state='claimed'`, claimId, id)] : []),
   auditStatement(execution, input.operation, input.path, 'allow', input.operation === 'file.delete' ? 'deleted' : input.operation === 'file.restore' ? 'restored' : 'written', {
-   actionId: id, approvalId: a.approval_id ?? undefined, metadata: {revision: input.revision ?? input.expected_revision!,
+   actionId: id, approvalId: a.approval_id ?? undefined, metadata: {revision: input.revision ?? input.expected_revision!, previous_revision: input.expected_revision,
     ...(input.hash ? {hash: input.hash, length: input.length!} : {hash: input.previous_hash!, length: input.previous_length!}),
     ...(input.source_revision ? {source_revision: input.source_revision} : {}), original_request_id: a.request_id},
   }),

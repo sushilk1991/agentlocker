@@ -8,8 +8,26 @@ Use the sidebar on desktop. On a phone, Open navigation shows the same screens.
 Choosing a screen closes the menu. Escape closes it and returns focus to the
 menu button. Keyboard users can use Skip to content to reach the main screen.
 The active screen appears in the navigation and at the top of the page.
-Files opens first. Activity → Needs you opens waiting requests. Refresh
-requests the latest activity. Failed refreshes show a stale-data warning.
+Files opens first. Choose **Needs you** to review waiting requests.
+Refresh requests the latest activity. Failed refreshes show a stale-data warning.
+
+Press **⌘K**, **Ctrl+K** or **/** to open search. The empty palette shows
+recent files. Search by name or content, choose an author, type or change, or
+open the folder and date filters. Use ↑ and ↓ to select a result, Tab to move
+to the next group, Enter to open, ⌘Enter or Ctrl+Enter for Share, and Escape
+to close. Agents and commands appear alongside matching files.
+
+**Activity** groups events by day and combines nearby reads in one folder.
+Filter by agent, action or folder. The URL keeps the filters, for example
+`/activity?action=denied&prefix=/projects/`. Open a refusal to see its reason.
+Expand **Event details** for raw fields. An eligible change offers Undo
+against that exact revision. The menu links to the audit log and exports.
+
+Open `/agents/:id` to see status, last seen, explicit grants and blocks,
+files created or edited and the latest 20 activity events. **See all** opens
+`/activity?agent=<id>`. **Disable agent** rejects the next request. The
+five-second Undo checks the agent version and leaves cancelled work cancelled.
+Use **Manage agent** for task tokens and permanent revocation.
 
 The theme follows your system by default. Its light or dark preference is saved
 in browser storage. Tokens, review data, and secret values are not saved there.
@@ -94,6 +112,7 @@ All routes below start with `/api/v1/owner/`. Send the owner token only in the A
 | `overview` | GET | Activity after `cursor`, pending count/version, and usage estimates. |
 | `agents` | GET, POST | List metadata or create a disabled agent. |
 | `agents/:id` | PATCH | Change name, description, or status. Revocation is permanent. |
+| `agents/:id/files` | GET | Page live files this agent created or edited. |
 | `agents/:id/tokens` | POST | Issue a task token with a label and optional `lifetime_ms`. |
 | `agents/:id/tokens/:tokenId` | DELETE | Revoke a task token. |
 | `agents/:id/grants` | GET, PUT | Read or replace folder allows and key grants with `expected_version`. |
@@ -101,6 +120,8 @@ All routes below start with `/api/v1/owner/`. Send the owner token only in the A
 | `access` | GET, PUT | Read or update [Share](http-api.md#share-a-file-or-folder). |
 | `files` | GET | Browse current files and tombstones with `prefix` and `cursor`. |
 | `files/metadata?path=…` | GET | Check the current revision before editing. |
+| `files/search` | GET | [Search](file-api.md#search) or get recent files. |
+| `files/reindex` | POST | [Backfill one file](operations.md#search-backfill). |
 | `files/content?path=…` | GET, PUT, DELETE | Download, conditional upload, or confirmed exact-revision delete. |
 | `files/revisions?path=…` | GET | Retained revisions and their restore deadlines. |
 | `files/revisions/:id/content` | GET | Download retained bytes. |
@@ -112,6 +133,10 @@ All routes below start with `/api/v1/owner/`. Send the owner token only in the A
 | `settings` | GET, PATCH | Read or change non-secret settings with `expected_version`. |
 | `audit` | GET | Read filtered events, newest first, up to 100 per page. |
 | `audit/export` | GET | Stream matching events as `format=jsonl` or `format=csv`. |
+
+Use `feed=true` for activity outcomes and `action` for `read`, `write`, `list`,
+`search`, `delete`, `denied`, `changes` or `approvals`. The UI maps its `agent`
+filter to `agent_id` on the API.
 
 Audit filter keys are `from` and `to` (Unix milliseconds), `agent_id`, `token_id`, `operation`, `path`, `prefix`, `secret`, `host`, `decision`, `outcome`, `request_id`, and `action_id`. Use `include_routine=true` to include routine reads. `cursor` is the event ID returned as `next_cursor`. Do not carry a page cursor into a full export unless you want only older events.
 
@@ -128,6 +153,9 @@ cover keyboard navigation, menu focus, theme changes, route loading, browser
 history, and an open review expiring. Approval checks include complete 10 MiB
 content, digest failures, batch conflicts, polling, and late responses after
 sign-out.
+
+Run `npm run screenshots:search` for the 12 [Phase 1 captures](screenshots/phase1-search/).
+The script checks layout shift, overflow, visible primary actions and sample data.
 
 Run `npm run screenshots` to regenerate the 12 [Phase 0 captures](screenshots/phase0/)
 from seeded sample files. Browser tests save a separate gallery in

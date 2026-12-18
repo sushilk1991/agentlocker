@@ -4,7 +4,24 @@ import { csvCell, path } from './security';
 import { all, assert, Context, Row } from './types';
 
 const columns=['id','timestamp','request_id','action_id','approval_id','attempt_id','batch_id','actor_kind','agent_id','token_id','actor_name','operation','target','decision','result','http_status','reason_code','metadata'];
-const keys=['from','to','agent_id','token_id','operation','path','prefix','secret','host','decision','outcome','request_id','action_id','cursor','limit','include_routine'];
+const keys=['from','to','agent_id','token_id','operation','path','prefix','secret','host','decision','outcome','request_id','action_id','cursor','limit','include_routine','feed','action'];
+
+// The feed shows outcomes, refusals and requests for approval. Multi-step
+// operations keep all their intermediate rows in the unfiltered audit log.
+const feed = `(decision IN ('deny','pending','approve') OR
+ (result NOT IN ('intent','reserved','accepted','replayed','executing') AND
+  (actor_kind='agent' AND operation NOT IN ('action.get','mcp.tools.list') OR
+   operation IN ('file.write','file.delete','file.restore','approval.decision'))))`;
+const actions = new Map([
+ ['read', "operation IN ('file.read','file.metadata','mcp.locker_file_read')"],
+ ['write', "operation IN ('file.write','mcp.locker_file_write')"],
+ ['list', "operation IN ('files.list','mcp.locker_files_list')"],
+ ['search', "operation IN ('files.search','mcp.locker_search')"],
+ ['delete', "operation IN ('file.delete','mcp.locker_file_delete')"],
+ ['changes', "operation IN ('file.write','file.delete','file.restore')"],
+ ['denied', "decision='deny'"],
+ ['approvals', "(decision='pending' OR operation IN ('approval.decision','approval.invalidated','approval.expired'))"],
+]);
 export function auditFilter(params: URLSearchParams, exporting=false) {
  for(const k of params.keys())assert((keys.includes(k)||(exporting&&k==='format'))&&params.getAll(k).length===1,'invalid_query');
  const clauses:string[]=[],args:(string|number)[]=[];
@@ -21,6 +38,10 @@ export function auditFilter(params: URLSearchParams, exporting=false) {
  for(const [key,jsonKey] of [['secret','secret_name'],['host','hostname']]) {
   const value=params.get(key);if(value!==null){assert(value.length>0&&value.length<=256,'invalid_query');clauses.push(`json_extract(metadata,'$.${jsonKey}')=?`);args.push(value);}
  }
+ if(params.has('feed')) {assert(params.get('feed')==='true','invalid_query');clauses.push(feed);}
+ if(params.has('action')) {
+  const clause=actions.get(params.get('action')!); assert(clause,'invalid_query'); clauses.push(clause);
+ }
  const routine=params.get('include_routine');assert(routine===null||routine==='true'||routine==='false','invalid_query');
  if(routine==='false')clauses.push("operation NOT IN('action.get','owner.overview','owner.session','files.usage','agents.list','grants.read','approvals.list','approval.review','audit.list')");
  return {where:clauses.length?' WHERE '+clauses.join(' AND '):'',args,limit};
@@ -28,7 +49,10 @@ export function auditFilter(params: URLSearchParams, exporting=false) {
 export async function readAudit(c: Context,params: URLSearchParams) {
  requireOwner(c);const {where,args,limit}=auditFilter(params);
  await audit(c,'audit.list','/','allow','read');
- const events=await all(c,'SELECT * FROM audit_events'+where+' ORDER BY id DESC LIMIT ?',...args,limit+1);
+ // Bind edit/undo to the exact prior revision, never to a timestamp guess.
+ const extra=params.has('feed') ? `,CASE WHEN result='written' THEN
+  (SELECT COALESCE(target_revision,'') FROM actions WHERE id=audit_events.action_id) END AS previous_revision` : '';
+ const events=await all(c,'SELECT *'+extra+' FROM audit_events'+where+' ORDER BY id DESC LIMIT ?',...args,limit+1);
  const more=events.length>limit; if(more)events.pop();
  return {events,next_cursor:more?events.at(-1)!.id:null};
 }

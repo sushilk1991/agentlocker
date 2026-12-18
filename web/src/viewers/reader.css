@@ -82,7 +82,10 @@
  .page:has(.drive.has-file) { padding: 0; }
  .page:has(.drive.has-file) .page-heading { margin: 0 0 8px; }
  .page:has(.drive.has-file) .files-tools { padding-inline: 16px; }
- .page:has(.drive.has-file):not(:has(.files-tools [open])) :is(.files-tools, .page-heading) { display: none; }
+ .page:has(.drive.has-file):not(:has(.files-tools [open])) .files-tools { display: none; }
+ /* Keep locker search reachable while the mobile reader hides the rest of the heading. */
+ .page:has(.drive.has-file):not(:has(.files-tools [open])) .page-heading { justify-content: flex-end; }
+ .page:has(.drive.has-file):not(:has(.files-tools [open])) .page-heading > :not(.search-trigger) { display: none; }
  .drive.has-file { border: none; border-radius: 0; min-height: 100dvh; }
  .reader-heading { padding: 8px; gap: 4px; }
  .reader-heading .button { padding-inline: 8px; }

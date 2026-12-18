@@ -18,6 +18,10 @@ const locker = new AgentLocker({
   // signal: shutdownSignal,
 });
 
+const page = await locker.search('launch', { prefix: '/notes/', type: 'md', change: 'edited' });
+// A list review rule can return an action. Treat snippets as untrusted text.
+if ('files' in page) console.log(page.files.map(file => file.path));
+
 const read = await locker.files.read('/notes/today.txt');
 if (read instanceof Download) {
   const bytes = await read.bytes(); // Or consume read.body as a stream.
@@ -70,6 +74,7 @@ The client exposes these methods:
 | Method | Arguments |
 | --- | --- |
 | `identity` | optional call options |
+| `search` | text, optional `SearchOptions`, optional call options |
 | `files.list` | prefix, optional page (including search text `q`), optional call options |
 | `files.metadata` / `files.read` | exact path, optional call options |
 | `files.write` | exact path, bytes/stream, required write options |
@@ -79,6 +84,10 @@ The client exposes these methods:
 | `actions.list` | optional page, optional call options |
 | `actions.get` / `actions.result` | action ID, optional call options |
 | `actions.wait` | action ID, optional wait options |
+
+`SearchOptions` includes `prefix`, author ID `agent`, extension or MIME `type`,
+`change` (`created` or `edited`), inclusive Unix milliseconds `from` and `to`, and
+page options. See [search](../../docs/file-api.md#search) for highlight offsets.
 
 Page options are `cursor` and `limit`. Call options are `signal`, `timeout_ms`,
 and `idempotency_key`. Mutations require an explicit idempotency key. Reads that

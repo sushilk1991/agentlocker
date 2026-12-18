@@ -51,7 +51,7 @@ Use the CLI or SDK for routine transfers and waits.
 | --- | --- |
 | `GET /whoami` | Read your identity, token expiry, and effective grants. |
 | `GET /files?prefix=/notes/&limit=50` | List readable current files; follow `cursor`. |
-| `GET /files/search?prefix=/notes/&q=plan` | Search readable paths, plain text and Markdown. Equivalent to `GET /files` with `q`. |
+| `GET /files/search?prefix=/notes/&q=plan` | Search readable paths, UTF-8 text and PDF text. Equivalent to `GET /files` with `q`. |
 | `GET /files/metadata?path=/notes/hello.txt` | Read revision, hash, size, and author. |
 | `GET /files/content?path=/notes/hello.txt` | Read complete bytes and the revision ETag. |
 | `PUT /files/content?path=/notes/hello.txt` | Create or submit a replacement. |
@@ -87,10 +87,11 @@ Secret grants permit use through the proxy. Identity never returns a credential,
 token hash, or ungranted secret. MCP `locker_identity` uses this same service.
 
 Listings can start at any unblocked parent of a read allow. The SQL query
-filters each file before pagination. Search accepts 1–128 characters in `q`.
-It examines at most eight readable files per page. Follow the cursor even on
-an empty page. Search skips the contents of files that require read approval.
-See [file search](file-api.md#current-files) for supported text formats.
+filters each file before ranking or pagination. Search accepts up to 16 words
+and 128 characters in `q`. Optional filters are `prefix`, `agent`, `type`, `change`,
+`from` and `to`. A file that needs read approval contributes no body matches.
+List review also applies to search. See [file search](file-api.md#search) for
+filter semantics and plain snippet highlight offsets.
 
 File, secret, and action lists return their named array and `cursor`. The default
 page has 50 entries. `limit` accepts 1–100. A null cursor ends the list. Pass a
@@ -116,7 +117,9 @@ the same key conflict. The retained result contains that page after approval.
 ## Owner routes
 
 These paths start with `/api/v1/owner`. Every data read and mutation is audited.
-Mutations require an `Idempotency-Key`. JSON bodies require `application/json`.
+Supply an `Idempotency-Key` for mutations. The search maintenance endpoint
+works on one current revision per call and has no retry receipt. JSON bodies
+require `application/json`.
 Agent credentials fail on every owner route. An owner credential cannot act as
 an agent on agent routes. Owner responses never reveal a saved provider value.
 
@@ -125,9 +128,10 @@ an agent on agent routes. Owner responses never reveal a saved provider value.
 | `GET /session` | Validate sign-in and read setup state. |
 | `POST /setup` | Initialize once with confirmed defaults. |
 | `GET /overview` | Read activity deltas, queue counts, and storage use. |
-| `GET /agents` | List agents and token metadata. |
+| `GET /agents` | List agents, last seen times and token metadata. |
 | `POST /agents` | Create a disabled agent with no grants. |
-| `PATCH /agents/:id` | Rename, enable, disable, or revoke an agent. |
+| `PATCH /agents/:id` | Rename, enable, disable, or revoke an agent. Optional `expected_version` protects against stale changes. |
+| `GET /agents/:id/files` | Page 20 live paths created or edited by this agent. Pass the last returned `cursor` unchanged. |
 | `POST /agents/:id/tokens` | Issue a task token; return its value once. |
 | `DELETE /agents/:id/tokens/:tokenId` | Revoke a token and waiting work. |
 | `GET /agents/:id/grants` | Read explicit and effective grants. |
@@ -139,6 +143,8 @@ an agent on agent routes. Owner responses never reveal a saved provider value.
 | `PUT /policy` | Replace additional rules with `expected_version`. |
 | `GET /files` | Browse current files and tombstones; accepts `prefix`, `limit`, `cursor`. |
 | `GET /files/metadata?path=...` | Read the current file revision and metadata. |
+| `GET /files/search` | Same [filters](file-api.md#search) as agent search. Omit `q` for recent files. |
+| `POST /files/reindex` | [Index one legacy file](operations.md#search-backfill) or repair a specific `path`. No body. |
 | `GET /files/content?path=...` | Download current bytes. |
 | `PUT /files/content?path=...` | Create or explicitly confirm a replacement. |
 | `DELETE /files/content?path=...` | Confirm an exact-revision soft delete. |
@@ -156,7 +162,7 @@ an agent on agent routes. Owner responses never reveal a saved provider value.
 | `POST /approvals/batch-decision` | Decide up to 20 explicit members. |
 | `GET /actions/:id` | Inspect any action, its attempt, and audit timeline. |
 | `GET /actions/:id/result` | Retrieve a retained result for investigation. |
-| `GET /audit` | Filter and page the global audit history. |
+| `GET /audit` | Filter and page the global audit history. Use `feed=true` for Activity outcomes and `action` for an operation group. |
 | `GET /audit/export` | Export the same filters as JSONL or CSV. |
 | `GET /settings` | Read non-secret settings and version. |
 | `PATCH /settings` | Update validated settings with `expected_version`. |

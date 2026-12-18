@@ -17,7 +17,11 @@ file history and restore, secret management, policy, settings, and approval revi
 The workspace opens in [Files](docs/owner-web-app.md#files). Read and edit
 Markdown, search a PDF, inspect a table or compare two versions. See the
 [reader screenshots](docs/screenshots/phase1-viewers/). Use Share to manage
-access and Activity to review requests and inspect the audit trail.
+access and Activity to review requests and inspect the audit trail. Open an
+agent to see its access, files and recent activity, or disable it immediately.
+Press **⌘K** or **Ctrl+K** to [search files](docs/file-api.md#search) by path,
+text, author or date. After upgrading, [backfill the search index](docs/operations.md#search-backfill)
+to make existing file contents searchable.
 Use the sidebar on desktop or the navigation button on a phone. The app follows
 your system theme. You can choose light or dark in the navigation. A warning
 appears when activity is stale.
@@ -114,11 +118,13 @@ npm run build
 
 `npm test` includes unit, local D1/R2 integration, and browser tests. The MCP
 check uses the real official client against a disposable local Worker. The build
-command is a Wrangler dry-run. These commands do not deploy. Chromium may need
+command bundles the Worker and checks it in local Miniflare. These commands do
+not deploy. Chromium may need
 system libraries on a fresh Linux machine.
 `npm run test:browser` runs the Chromium flows at 1280px and 390px in light and
 dark. The gallery goes in `test-results/owner-gallery/`. Recreate the
 [Phase 0 screenshots](docs/screenshots/phase0/) with `npm run screenshots`.
+Run `npm run screenshots:search` for the [Activity, agent and search gallery](docs/screenshots/phase1-search/).
 
 See [local development](docs/development.md) for running your own local locker.
 Read [AGENTS.md](AGENTS.md) before changing the code.
