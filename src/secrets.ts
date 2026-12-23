@@ -1,6 +1,7 @@
 import { active, bump, requireKeys, requireOwner, requireSecret } from './auth';
 import { audit, auditStatement } from './audit';
 import { changedOne, storageError } from './file-transaction';
+import { notifyApproval } from './notifications';
 import { base64, bytes, canonical, host, injection, open, seal, secretValue, sha, unbase64 } from './security';
 import { pageLimit } from './files';
 import { all, assert, Context, NOW, one, opaqueId, Row, settings, statement } from './types';
@@ -124,5 +125,6 @@ export async function gateSecretList(c: Context,key: string|null,parameters?:{li
    auditStatement(c,'secrets.list','/','pending','accepted',{actionId:id,approvalId:approval,metadata:{digest}}),
   ]);
  } catch(error) {const winner=await replay();if(winner)return winner;storageError(error);}
+ notifyApproval(c,approval);
  return {id,approval_id:approval,status:'pending',expires_at:(await one(c,'SELECT expires_at FROM actions WHERE id=?',id))!.expires_at};
 }

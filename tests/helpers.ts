@@ -37,7 +37,7 @@ export async function database(migrate = true, worker = false, outbound?: (reque
   PUBLIC_ORIGIN: origin, DEPLOYMENT_ID: 'test-deployment-id',
  } satisfies Env;
  const context = (actor: Identity = {kind: 'owner', name: 'Owner'}): Context => ({
-  env, actor, requestId: crypto.randomUUID(), ctx: {} as ExecutionContext,
+  env, actor, requestId: crypto.randomUUID(), ctx: {waitUntil() {}} as unknown as ExecutionContext,
  });
  if (migrate) await db.prepare(`INSERT INTO settings(id,deployment_id,public_origin,setup_complete,created_at,updated_at,keys_enabled)
   VALUES(1,?,?,1,0,0,1)`).bind(env.DEPLOYMENT_ID, env.PUBLIC_ORIGIN).run();

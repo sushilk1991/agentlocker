@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Clock3, Eye, FilePenLine, FilePlus2, FolderOpen, History, Search, Trash2, Undo2, Zap } from 'lucide-react';
+import { Ban, BellOff, Clock3, Eye, FilePenLine, FilePlus2, FolderOpen, History, Search, Trash2, Undo2, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import type { AuditEvent } from '../lib/api';
 import { useSession } from '../lib/session';
@@ -55,6 +55,7 @@ function describe(events: AuditEvent[]) {
  const [event] = events, {target, result, operation, decision} = event;
  if (operation === 'approval.decision') return [decision === 'deny' ? Ban : Clock3, decision === 'deny' ? 'denied a request for' : 'approved a request for', target] as const;
  if (operation === 'approval.invalidated' || operation === 'approval.expired') return [Clock3, 'closed a request for', target, result] as const;
+ if (operation.startsWith('notification.') && decision === 'deny') return [BellOff, 'could not send a notification for', target, event.reason_code.replaceAll('_', ' ')] as const;
  if (decision === 'deny') {
   const reason = event.reason_code === 'agent_disabled' ? 'Agent off' :
    ({locked:'Locked', blocked:'Blocked', no_grant:'Not shared'} as Record<string, string>)[metadata(event).denied_by ?? ''] ??

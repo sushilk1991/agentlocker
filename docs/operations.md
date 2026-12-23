@@ -42,10 +42,12 @@ The resumable re-encryption tool is not implemented. Do not change
 as a routine update. Do not remove an old key while records still use it.
 Losing a required key makes those records unreadable. Generating a replacement
 does not recover them. Keep key backups outside the Cloudflare account.
+Saved notification details use the same key. Approval links are signed with a key
+derived from it, so changing it stops every link already sent.
 
 ## Upgrades
 
-This checkout requires migrations 0001–0006 and schema version 6.
+This checkout requires migrations 0001–0007 and schema version 7.
 Migration 0005 preserves each nonempty folder grant and expiry as an allow.
 It renames the old table to `folder_grants_0004`. Configured lockers start
 with root review for deletes and overwrites. Keys start on only if a stored
@@ -53,6 +55,8 @@ key exists. New lockers start with both features off.
 
 Migration 0006 installs the search index. Plan a maintenance window. A schema
 5 Worker cannot serve schema 6.
+Migration 0007 adds notification channels and approval links. Both start empty.
+It changes no existing rows. A schema 6 Worker cannot serve schema 7.
 Do not roll back the Worker alone. Test a backup and matching restore before
 upgrading. The archived table is a migration snapshot and will go stale.
 No production upgrade or rollback drill is recorded yet.
@@ -155,7 +159,9 @@ D1 cannot undo external effects. Keep the instance closed if verification fails.
 
 ## Activity and failures
 
-Keep the owner app open for review; v1 has no push. It polls every five seconds
+Keep the owner app open for review, or set up [remote notifications](remote-approvals.md).
+A message that fails to send never blocks a request. Check **Settings → Remote
+notifications** and Activity for the last failure. The app polls every five seconds
 while active, slows to 15 seconds when idle, and pauses in hidden tabs. A stale
 warning appears after 30 seconds without a successful refresh. Check the audit
 record for agent, action, target, decision, result, timestamp, and request ID.
@@ -164,4 +170,4 @@ Export filtered history as JSONL or CSV when needed.
 Pending does not mean approved. Approved does not mean succeeded. For an unknown
 send, check the external service before doing anything else. Never automatically
 resubmit it. Do not remove audit rows to free space; archive and storage management
-need their own owner procedure. Native iOS push remains future work.
+need their own owner procedure.

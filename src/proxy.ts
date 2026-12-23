@@ -3,6 +3,7 @@ import { audit, auditStatement } from './audit';
 import { actionSummary, authoritySQL } from './action-records';
 import { DAY, idempotencyKey } from './file-actions';
 import { changedOne, storageError } from './file-transaction';
+import { notifyApproval } from './notifications';
 import { base64, bounded, canonical, open, proxyInput, redact, safeResponseHeaders, seal, secretValue, sha, unbase64 } from './security';
 import { secretHosts, selectedSecret } from './secrets';
 import { assert, Context, LIMITS, NOW, one, opaqueId, Row, settings, statement } from './types';
@@ -38,6 +39,7 @@ export async function submitProxy(c: Context, request: any, key: string) {
    auditStatement(c,'proxy.request',secret.id,'pending','accepted',{actionId:id,approvalId:approval,metadata:{digest,method:normalized.method,hostname:normalized.hostname,secret_id:secret.id,secret_version:secret.value_version}}),
   ]);
  } catch(error) {const winner=await replay(); if(winner)return winner; storageError(error);}
+ notifyApproval(c,approval);
  return actionSummary((await one(c,'SELECT * FROM actions WHERE id=?',id))!);
 }
 

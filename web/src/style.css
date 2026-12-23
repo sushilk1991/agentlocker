@@ -968,6 +968,14 @@ textarea {
 #settings .panel { padding: 20px 24px; }
 #settings ul { margin-top: 12px; }
 #settings-form > label { margin-top: 16px; }
+#settings .channels { list-style: none; margin: 16px 0 0; padding: 0; }
+.channels > li { padding: 12px 0; border-top: 1px solid var(--border); }
+.channels > li:last-child { padding-bottom: 0; }
+.channels .settings-row { min-height: 36px; }
+.channels .actions { margin-top: 12px; }
+.channels form { margin-top: 12px; }
+.channels .channel-failed { color: var(--danger); }
+#settings #notifications > [role=status]:not(:empty) { margin-top: 16px; }
 
 /* Files */
 .files-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }

@@ -8,9 +8,9 @@ reads, writes and listings. Review waiting actions under Activity → Needs you.
 Enable **Settings → Keys (advanced)** to manage keys and proxy requests.
 Every proxy send waits for the owner.
 GET and HEAD requests also need approval. A grant alone does not authorize a send.
-There are no push services or approval links in v1. The [owner web app](owner-web-app.md)
-uses the owner routes below at each deployment's own URL. A native iOS app with
-push is future work.
+The [owner web app](owner-web-app.md) uses the owner routes below at each
+deployment's own URL. The owner can also decide from a phone with a signed link.
+See [remote approvals](remote-approvals.md). A native iOS app is future work.
 
 ## State and decisions
 

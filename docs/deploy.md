@@ -2,7 +2,8 @@
 
 Each owner gets one Worker URL, one D1 database, and one private R2 bucket in
 their Cloudflare account. The Worker serves the web app, HTTP API, and MCP.
-V1 approvals wait in that web app. Native iOS push is future work.
+Approvals wait in that web app. [Remote notifications](remote-approvals.md) are
+optional and are set up later in Settings. No deploy step asks for them.
 
 ## Before you start
 

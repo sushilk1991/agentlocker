@@ -5,6 +5,7 @@ import { changedOne, storageError } from './file-transaction';
 import { searchFiles, searchFilters, searchTerms } from './search';
 import { current, listFiles, pageLimit } from './files';
 import { idempotencyKey, DAY } from './file-actions';
+import { notifyApproval } from './notifications';
 import { canonical, seal, sha } from './security';
 import { assert, Context, NOW, one, opaqueId, settings, statement } from './types';
 
@@ -51,6 +52,7 @@ export async function gateFileRead(c: Context, operation: 'file.read' | 'files.l
   const winner = await replay(); if (winner) return winner;
   storageError(error);
  }
+ notifyApproval(c, approval);
  return {id, approval_id: approval, status: 'pending', expires_at: (await one(c, 'SELECT expires_at FROM actions WHERE id=?', id))!.expires_at};
 }
 

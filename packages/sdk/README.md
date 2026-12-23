@@ -120,4 +120,4 @@ Identity, action listing, and paginated secret listing use the Worker HTTP API.
 These flows, file transfers, action results, and proxy requests are tested over
 real local HTTP. List pages default to 50 entries and allow up to 100. Cursors
 belong to the caller and become invalid after configuration or grant changes.
-Native iOS push is future work. V1 reviews happen in the deployment's web app.
+Owners review in the deployment's web app or through a [signed link](../../docs/remote-approvals.md).

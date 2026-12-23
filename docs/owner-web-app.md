@@ -87,7 +87,9 @@ Policy and Settings share one configuration version. Each save uses the version 
 
 Maintenance mode in Settings stops protected calls and scheduled work. Settings stays available so you can turn it off. Settings also points to [operations](operations.md) and [deployment](deploy.md) instructions for backups and keys. Owner tokens and storage encryption keys stay in Worker secrets. They have no browser editing form. Storage re-encryption and a verified backup/recovery drill remain release work. Sign out of this locker clears the same private state as the sidebar’s Sign out button.
 
-Approvals wait in the app. There are no push alerts. They expire if nobody reviews them. A native iOS app with push is future work.
+Settings → Remote notifications sends a message when an agent needs approval. Choose Telegram, ntfy or a webhook. Saved details are encrypted and never shown again. Use Send test to check one. The switch turns a channel off and stops links it already sent. See [remote approvals](remote-approvals.md).
+
+Approvals wait in the app. They expire if nobody reviews them. A native iOS app is future work.
 
 Select a request to load its complete review. Nothing starts selected. The app verifies the action digest and any body or file hash before enabling Approve. Replacement review loads the whole proposed file, up to 10 MiB. For UTF-8 replacements up to 256 KiB combined, it verifies the previous revision and shows the changed lines first. View raw keeps the entire proposed file available. Larger and binary replacements open the raw view. Text wraps or scrolls. Large files use numbered, expandable sections so the page stays responsive. Every section is available, including the final bytes. Binary bytes appear as base64. Control and direction characters appear as escaped codes. Downloads preserve the original bytes. The stored credential is represented by a named placeholder.
 
@@ -131,6 +133,9 @@ All routes below start with `/api/v1/owner/`. Send the owner token only in the A
 | `secrets/:id/disable` | POST | Disable use with `expected_version`. |
 | `policy` | GET, PUT | Read or replace extra rules with `expected_version`. |
 | `settings` | GET, PATCH | Read or change non-secret settings with `expected_version`. |
+| `notifications` | GET | List channels with their state and last result. Saved details are never returned. |
+| `notifications/:kind` | PUT, DELETE | Save or remove `webhook`, `telegram` or `ntfy` with `expected_version`. |
+| `notifications/:kind/test` | POST | Send one test message. |
 | `audit` | GET | Read filtered events, newest first, up to 100 per page. |
 | `audit/export` | GET | Stream matching events as `format=jsonl` or `format=csv`. |
 

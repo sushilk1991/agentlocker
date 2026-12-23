@@ -1,4 +1,5 @@
-import { actionAccess, actionActor, actionInput, actionScopeSQL, actionSummary, authoritySQL, verifyAction } from './action-records';
+import { actionInput } from './action-input';
+import { actionAccess, actionActor, actionScopeSQL, actionSummary, authoritySQL, verifyAction } from './action-records';
 import { accessPredicate, grantSummary } from './access';
 import { active, requireOwner, requireSecret } from './auth';
 import { audit, auditStatement } from './audit';
@@ -135,7 +136,7 @@ export async function approvalContent(c: Context,id: string) {
  const revision=a.operation==='file.read'?input.revision:input.revision??input.expected_revision;
  assert(revision,'no_content',404); const {data,r}=await fileBytes(c,revision); return download(data,r);
 }
-export async function decideApproval(c: Context,id: string,digest: string,decision: 'approve'|'deny',reason='',batchId?: string) {
+export async function decideApproval(c: Context,id: string,digest: string,decision: 'approve'|'deny',reason='',batchId?: string,guards: D1PreparedStatement[]=[]) {
  requireOwner(c);
  assert(typeof digest==='string'&&/^[a-f0-9]{64}$/.test(digest),'invalid_digest');
  assert(decision==='approve'||decision==='deny','invalid_decision');
@@ -145,6 +146,7 @@ export async function decideApproval(c: Context,id: string,digest: string,decisi
  await verified(c,a);
  try {
   await c.env.DB.batch([
+   ...guards,
    statement(c,`UPDATE actions AS a SET status=?,updated_at=${NOW},result_expires_at=CASE WHEN ?='deny' THEN ${NOW}+? ELSE NULL END
     WHERE id=? AND digest=? AND status='pending' AND expires_at>${NOW} AND ${authoritySQL}
     AND EXISTS(SELECT 1 FROM approvals p WHERE p.id=? AND p.action_id=a.id AND p.state='pending' AND p.expires_at>${NOW})`,decision==='approve'?'ready':'denied',decision,DAY,a.id,digest,id),
@@ -174,6 +176,10 @@ export async function batchDecision(c: Context,members: {id:string;digest:string
  return {batch_id:batchId,results};
 }
 
+// Approval is durable before this runs. The cron sweep covers a lost dispatch.
+export function dispatchAction(c: Context,id: string) {
+ c.ctx.waitUntil(executeAction({...c,actor:{kind:'owner',name:'System'}},id).catch(()=>{}));
+}
 export async function executeAction(c: Context,id: string,fetcher: typeof fetch=fetch) {
  // Executors are internal owner/system calls. An agent never chooses a claim.
  requireOwner(c);
@@ -274,5 +280,6 @@ export async function sweepActions(c: Context,fetcher: typeof fetch=fetch) {
    AND (input_cipher IS NOT NULL OR input_nonce IS NOT NULL OR key_version IS NOT NULL OR result_cipher IS NOT NULL OR result_nonce IS NOT NULL OR result_key_version IS NOT NULL)
    ORDER BY result_expires_at,id LIMIT 100)`),
   statement(c,`DELETE FROM idempotency_keys WHERE rowid IN(SELECT rowid FROM idempotency_keys WHERE expires_at<=${NOW} LIMIT 100)`),
+  statement(c,`DELETE FROM approval_links WHERE rowid IN(SELECT rowid FROM approval_links WHERE expires_at<=${NOW}-? LIMIT 100)`,DAY),
  ]);
 }

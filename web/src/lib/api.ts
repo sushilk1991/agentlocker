@@ -84,6 +84,10 @@ export interface Settings extends Omit<Session, 'setup_complete'> {version: numb
 export interface PolicyRule {operation: 'file.read' | 'file.write' | 'file.delete' | 'file.replace' | 'files.list' | 'secrets.list'; prefix?: string | null; secret_id?: string | null}
 export interface Policy {version: number; mandatory: string[]; rules: PolicyRule[]}
 
+export type ChannelKind = 'telegram' | 'ntfy' | 'webhook';
+/** Saved destinations are write-only. The server never returns them. */
+export interface Channel {kind: ChannelKind; enabled: boolean; version: number; updated_at: number; last_attempt_at: number | null; last_result: string | null}
+
 export class ApiError extends Error {
  readonly name = 'ApiError';
  constructor(readonly status: number, message: string, readonly code?: string, readonly requestId?: string) {
@@ -191,6 +195,10 @@ export class OwnerApi {
  private async blob(path: string, signal?: AbortSignal) {const response = await this.request<Response>(path, {raw: true, signal}); const blob = await response.blob(); this.controller.signal.throwIfAborted(); return blob;}
  settings(signal: AbortSignal) {return this.request<Settings>('settings', {signal});}
  saveSettings(expected_version: number, input: Partial<Pick<Settings, 'approval_ttl' | 'quota_bytes' | 'retention_ms' | 'maintenance' | 'keys_enabled'>>) {return this.request<{version: number}>('settings', {method: 'PATCH', body: {expected_version, ...input}});}
+ notifications(signal: AbortSignal) {return this.request<{channels: Channel[]}>('notifications', {signal});}
+ saveChannel(kind: ChannelKind, input: {expected_version: number; enabled: boolean; config?: Record<string, string>}) {return this.request<Channel>('notifications/' + kind, {method: 'PUT', body: input});}
+ removeChannel(kind: ChannelKind, expected_version: number) {return this.request<{removed: boolean}>('notifications/' + kind, {method: 'DELETE', body: {expected_version}});}
+ testChannel(kind: ChannelKind) {return this.request<{sent: boolean; result: string}>(`notifications/${kind}/test`, {method: 'POST', body: {}});}
  policy(signal: AbortSignal) {return this.request<Policy>('policy', {signal});}
  savePolicy(expected_version: number, rules: PolicyRule[]) {return this.request<{version: number}>('policy', {method: 'PUT', body: {expected_version, rules}});}
  async allKeys(signal: AbortSignal) {

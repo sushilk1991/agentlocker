@@ -8,8 +8,11 @@ import { createAgent, issueToken, replaceGrants, revokeToken, setAgentStatus } f
 import { authenticate, checkSchema, identity, rate, ready, requireOwner } from './auth';
 import { auditDenial } from './audit';
 import { submitWrite, submitDelete, submitRestore, idempotencyKey } from './file-actions';
-import { actionResult, approvalContent, batchDecision, decideApproval, executeAction, getAction, listActions, listApprovals, ownerAction, reviewApproval, sweepActions, waitForAction } from './approvals';
+import { actionResult, approvalContent, batchDecision, decideApproval, dispatchAction, getAction, listActions, listApprovals, ownerAction, reviewApproval, sweepActions, waitForAction } from './approvals';
+import { channelKind, readNotifications, removeChannel, saveChannel, testChannel } from './notifications';
 import { submitProxy } from './proxy';
+import { linkPath } from './approval-links';
+import { handleApprovalLink } from './remote-review';
 import { disableSecret, gateSecretList, listSecrets, saveSecret } from './secrets';
 import { reindexFile } from './search-index';
 import { cleanupFiles } from './file-cleanup';
@@ -41,9 +44,6 @@ async function bodyJson(request: Request,allowed?: string[]) {
  assert(value&&typeof value==='object'&&!Array.isArray(value)&&(!allowed||Object.keys(value).every(k=>allowed.includes(k))),'invalid_input');
  return value;
 }
-function dispatch(c: Context,id: string) {
- c.ctx.waitUntil(executeAction({...c,actor:{kind:'owner',name:'System'}},id).catch(()=>{}));
-}
 
 export async function handleRequest(request: Request, env: Env, ctx: ExecutionContext) {
  const url = new URL(request.url);
@@ -60,6 +60,10 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
   const asset = await staticAsset(request,env);
   if (asset) return asset;
   validateConfig(env);
+  if(url.pathname.startsWith(linkPath)) {
+   const page=await handleApprovalLink(c,request);
+   return request.method==='HEAD'?new Response(null,page):page;
+  }
   if(url.pathname==='/mcp') {
    operation='mcp.request';target='/mcp';query(url,[]);
    c.actor=await authenticate(c,request,false);
@@ -80,7 +84,7 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
    return secureResponse(response,c);
   }
   // Settings remain available to the owner so maintenance can be turned off.
-  if(owner && route==='/settings') {
+  if(owner && (route==='/settings'||route==='/notifications'||route.startsWith('/notifications/'))) {
    await checkSchema(c);assert((await settings(c)).setup_complete,'setup_required',503);
   } else await ready(c);
   if (c.actor.kind === 'agent') {
@@ -115,6 +119,18 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
   } else if(owner && route==='/settings' && request.method==='PATCH') {
    query(url,[]);operation='settings.update';const {expected_version,...input}=await bodyJson(request,['expected_version','approval_ttl','quota_bytes','retention_ms','maintenance','keys_enabled']);
    response=json({request_id:c.requestId,...await patchSettings(c,expected_version,input,request.headers.get('idempotency-key')!)});
+  } else if(owner && route==='/notifications' && request.method==='GET') {
+   query(url,[]);operation='notifications.read';response=json({request_id:c.requestId,...await readNotifications(c)});
+  } else if(owner && /^\/notifications\/[^/]+$/.test(route) && request.method==='PUT') {
+   query(url,[]);operation='notification.save';target=channelKind(route.split('/')[2]);
+   response=json({request_id:c.requestId,...await saveChannel(c,target,await bodyJson(request,['expected_version','enabled','config']),request.headers.get('idempotency-key')!)});
+  } else if(owner && /^\/notifications\/[^/]+$/.test(route) && request.method==='DELETE') {
+   query(url,[]);operation='notification.remove';target=channelKind(route.split('/')[2]);
+   await removeChannel(c,target,(await bodyJson(request,['expected_version'])).expected_version,request.headers.get('idempotency-key')!);
+   response=json({request_id:c.requestId,removed:true});
+  } else if(owner && /^\/notifications\/[^/]+\/test$/.test(route) && request.method==='POST') {
+   query(url,[]);operation='notification.test';target=channelKind(route.split('/')[2]);
+   response=json({request_id:c.requestId,...await testChannel(c,target,request.headers.get('idempotency-key')!)});
   } else if(owner && route==='/overview' && request.method==='GET') {
    query(url,['cursor','pending_version']);operation='owner.overview';
    response=json({request_id:c.requestId,...await overview(c,Number(url.searchParams.get('cursor')??0))});
@@ -168,13 +184,13 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
    query(url,[]); operation='approval.decision'; idempotencyKey(request.headers.get('idempotency-key')!);
    const input=await bodyJson(request,['members','decision','reason']);
    const result=await batchDecision(c,input.members,input.decision,input.reason);
-   for(const a of result.results)if('status' in a && a.status==='ready')dispatch(c,a.id);
+   for(const a of result.results)if('status' in a && a.status==='ready')dispatchAction(c,a.id);
    response=json({request_id:c.requestId,...result});
   } else if(owner && /^\/approvals\/[^/]+\/decision$/.test(route) && request.method==='POST') {
    query(url,[]); operation='approval.decision'; idempotencyKey(request.headers.get('idempotency-key')!);
    const input=await bodyJson(request,['digest','decision','reason']);
    const result=await decideApproval(c,route.split('/')[2],input.digest,input.decision,input.reason);
-   if(result.status==='ready')dispatch(c,result.id);
+   if(result.status==='ready')dispatchAction(c,result.id);
    response=json({request_id:c.requestId,...result});
   } else if(owner && /^\/approvals\/[^/]+\/content$/.test(route) && request.method==='GET') {
    query(url,[]); operation='approval.content'; response=await approvalContent(c,route.split('/')[2]);

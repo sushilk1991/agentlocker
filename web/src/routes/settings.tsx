@@ -9,6 +9,7 @@ import { stamp, useOwnerTask } from '../lib/management';
 import { Button } from '../components/ui/button';
 import { ConfirmDialog } from '../components/ui/confirm-dialog';
 import { Skeleton } from '../components/ui/skeleton';
+import { NotificationSettings } from '../components/notification-settings';
 
 export default function Settings() {
  const {api} = useSession();
@@ -53,6 +54,7 @@ function SettingsEditor({initial, reload}: {initial: SettingsData; reload: () =>
    <div className="settings-row"><h2><ShieldCheck size={16} />Safety</h2><Button asChild variant="outline"><Link to="/policy">Extra approval rules</Link></Button></div>
    {draft.maintenance ? <p>Leave maintenance mode to review folder rules.</p> : policy.error ? <p role="alert">{visibleText(policy.error.message)}</p> : policy.data ? <SafetyRules rules={policy.data.rules} /> : <Skeleton />}
   </section>
+  <NotificationSettings />
   <section id="keys" className="panel">
    <div className="settings-row"><h2><KeyRound size={16} />Keys (advanced)</h2>
     <button type="button" className="switch" role="switch" aria-label="Keys (advanced)" aria-checked={draft.keys_enabled} disabled={task.busy || conflict} onClick={toggleKeys}><span>{draft.keys_enabled ? 'On' : 'Off'}</span></button>

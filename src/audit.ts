@@ -10,7 +10,7 @@ export interface AuditExtra {
 const metadataFields = new Set([
  'denied_by', 'agent_id', 'level', 'revision', 'source_revision', 'previous_revision', 'length', 'hash', 'secret_id', 'secret_name',
  'secret_version', 'method', 'hostname', 'digest', 'upstream_status',
- 'original_request_id', 'decision_request_id', 'version', 'expires_at',
+ 'original_request_id', 'decision_request_id', 'version', 'expires_at', 'channel',
 ]);
 
 export function auditStatement(c: Context, operation: string, target: string, decision: string, result: string, extra: AuditExtra = {}) {

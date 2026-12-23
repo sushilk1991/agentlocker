@@ -40,8 +40,9 @@ Preserve these rules when changing code:
   `executing` are unfinished. Do not replay an `unknown` send.
 - Audit events are append-only through the API. Failed audit writes block
   protected data release and new side effects. Preserve uncertain outcomes.
-- V1 approvals live in the deployment's web app. No push, ntfy, approval
-  webhook, or signed approval links. Native iOS push is future work.
+- Approvals live in the web app. Optional Telegram, ntfy or webhook messages
+  carry a signed, single-use link. Opening a link must never decide or run
+  anything. Only its POST buttons do. See docs/remote-approvals.md.
 
 Add a numbered migration for schema changes. Do not edit a released migration.
 Never reset setup, grants, or audit history to solve an authentication problem.

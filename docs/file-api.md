@@ -142,4 +142,4 @@ charged until cleanup succeeds. Maintenance mode stops cleanup.
 
 Retention does not protect against loss of the Cloudflare account, D1, or R2.
 See [operations](operations.md) for backup requirements and current tooling gaps.
-Native iOS approval notifications are future work. V1 has no push or ntfy integration.
+Owners can get [approval messages](remote-approvals.md) for gated file changes.

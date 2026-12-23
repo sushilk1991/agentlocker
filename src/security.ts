@@ -60,6 +60,11 @@ function key(env: Env, version: string) {
  else if(version===env.PREVIOUS_KEY_VERSION) encoded=env.PREVIOUS_ENCRYPTION_KEY;
  assert(encoded,'missing_encryption_key',503); const raw=unbase64(encoded); assert(raw.length===32,'invalid_encryption_key',503); return raw;
 }
+// Separate signing keys come from the storage key. A signature never reuses it directly.
+export async function signingKey(env: Env,purpose: string) {
+ const root=await crypto.subtle.importKey('raw',key(env,env.ENCRYPTION_KEY_VERSION),'HKDF',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:bytes(env.DEPLOYMENT_ID),info:bytes('agent-locker '+purpose)},root,{name:'HMAC',hash:'SHA-256',length:256},false,['sign','verify']);
+}
 export async function seal(env: Env,type: string,id: string,version: number,value: string) {
  const keyVersion=env.ENCRYPTION_KEY_VERSION, nonce=crypto.getRandomValues(new Uint8Array(12));
  const k=await crypto.subtle.importKey('raw',key(env,keyVersion),'AES-GCM',false,['encrypt']);
@@ -113,4 +118,9 @@ export function safeResponseHeaders(headers: Headers,secret: string) {
  }
  return out;
 }
+// Agent-controlled text must not hide, reorder or fake what an owner reads. Tag
+// characters can spell instructions that render as nothing. Line separators can fake a line.
+export const visibleText = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, c => {
+ const code = c.codePointAt(0)!.toString(16); return code.length>4 ? `\\u{${code}}` : '\\u'+code.padStart(4,'0');
+});
 export const csvCell = (v: unknown) => '"'+String(v??'').replace(/^[=+@\-\t\r]/,"'$&").replaceAll('"','""')+'"';

@@ -4,6 +4,7 @@ import { active, requireOwner, requiresReview } from './auth';
 import { audit, auditStatement } from './audit';
 import { indexStatements, passages } from './search-index';
 import { fileBytes } from './files';
+import { notifyApproval } from './notifications';
 import { changedOne, storageError } from './file-transaction';
 import { canonical, open, path, seal, sha } from './security';
 import { assert, Context, LIMITS, LockerError, NOW, one, opaqueId, Row, settings, statement } from './types';
@@ -136,6 +137,7 @@ async function submit(c: Context, base: FileInput, key: string, data?: Uint8Arra
    throw new LockerError('storage_unavailable', 503);
   }
  }
+ if (approval) notifyApproval(c, approval);
  if (!gated) {
   try { return await executeFileAction(c, id); }
   catch (error) {

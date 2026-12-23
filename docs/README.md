@@ -2,12 +2,13 @@
 
 Agent Locker gives each of your agents its own identity, folder permissions,
 and named-secret access. Your deployment serves the web app, HTTP API, and MCP
-endpoint at one URL. Approvals wait in that web app. Native iOS push is future work.
+endpoint at one URL. Approvals wait in that web app. Messages to your phone are optional.
 
 ## Setup and daily use
 
 - [Deploy](deploy.md): Cloudflare prerequisites, configuration, and terminal fallback.
 - [Owner app](owner-web-app.md): Sign in, add agents, review grants, decide requests, export audit history.
+- [Remote approvals](remote-approvals.md): Telegram, ntfy or webhook messages with a signed review link.
 - [Operations](operations.md): Upgrades, lost credentials, encryption keys, and backups.
 - [Local development](development.md): Run the app and tests without a Cloudflare account.
 
