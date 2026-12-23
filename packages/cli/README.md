@@ -30,6 +30,41 @@ agentlocker actions wait '<action-id>' --timeout 60 --json
 agentlocker actions result '<action-id>' --output ./result.bin
 ```
 
+## Connect a client
+
+`connect` checks your token on `/mcp`, then prints the config to add. It signs in,
+starts MCP and lists the tools. Choose `claude`, `codex`, `cursor` or `generic`.
+
+```sh
+agentlocker connect --client claude
+agentlocker connect --client codex --write
+agentlocker connect --client cursor --write --output ~/.cursor/mcp.json
+```
+
+It changes no files by default. `--write` adds the entry to `.mcp.json`,
+`~/.codex/config.toml` or `.cursor/mcp.json`. `CODEX_HOME` is respected. Other
+entries stay. An existing file is copied to `<file>.backup-<time>` first. A file
+with comments, or one it cannot edit safely, is left alone with an error.
+Nothing is written if the check fails.
+
+The config names an environment variable. It never contains the token. Set that
+variable where the client starts. Cursor uses `AGENTLOCKER_AUTH` because versions
+before 3.37 do not pass names ending in `_TOKEN`.
+
+With `AGENTLOCKER_OWNER_TOKEN` set, it can also create the agent:
+
+```sh
+agentlocker connect --client claude --name 'Release assistant' \
+  --folder /projects/ --access read --expires-in 604800
+```
+
+Repeat `--folder` for more folders. `--access` is `read` (default) or `edit`,
+which includes delete. The token lasts seven days by default and 30 at most. It
+is printed once. The agent stays disabled until its folders and token are saved.
+If the final check fails, the token is still printed and the exit code is 1.
+
+## Configuration and commands
+
 `configure` checks identity before writing. It saves only the URL and optional
 label, in `~/.config/agentlocker/config.json`. Set `AGENTLOCKER_CONFIG` or use
 `--config` to choose another file. URL precedence is `--locker-url` (or `--url`
@@ -121,5 +156,5 @@ agentlocker admin audit export --filter 'agent_id=<agent-id>' \
 
 Run `npm run test:clients` from the repository root for SDK/CLI tests, including
 the built CLI against the bundled local Worker with real D1/R2. No deployment or
-provider credentials are needed. Native iOS push is future work. V1 approvals
-wait in your deployment's web app until decided or expired.
+provider credentials are needed. Approvals wait in your deployment's web app until
+decided or expired. The owner can also get a [signed link](../../docs/remote-approvals.md).

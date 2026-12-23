@@ -2,7 +2,7 @@
 
 ## Done
 - Read docs/research.md and the complete v1 requirements.
-- Confirmed browser approvals only. Native iOS push is future work.
+- Confirmed browser approvals only. Native iOS push is future work. (Changed on 24 Dec 2026: optional remote approvals were added.)
 
 ## Chunk 01 — Worker core complete (01 Nov 2026)
 - Reviewed the research and the requirements for identity, grants, D1, and audit writing.
@@ -311,3 +311,16 @@
 - Fixed a duplicate `fileMetadata` method from the automatic merge. One optional-signal method now serves the editor checks and the deep-link fetch.
 - Fixed: the mobile reader hid the whole page heading, including the new Search button, so search could not be opened by tap while reading a file at phone width. The heading now hides everything except Search while a file is open. The two failing 390 px palette tests failed before this fix and pass after it.
 - Checks: `npm run typecheck` passed. `npm run build` passed (Vite, esbuild and the Miniflare worker check). `npm test` passed **549/549 in 34 files**. `npm run test:mcp` passed **5/5 groups**. `npm run test:browser` passed **133/133 in 4 files**. `git diff --check` passed. No push, merge to main, or deployment.
+
+## Phase 2 — Remote approvals, access property tests and connect (24 Dec 2026)
+
+- The owner asked for remote approvals. This replaces the earlier rule against push, ntfy, webhooks and approval links. `AGENTS.md`, `docs/requirements.md` and the other docs now say so. See [remote approvals](docs/remote-approvals.md).
+- Added migration 0007 (schema 7) with `notification_channels` and `approval_links`. Settings has a Remote notifications panel for Telegram, ntfy and a webhook. Details are sealed with `LOCKER_ENCRYPTION_KEY` and are never returned.
+- Each message carries a link at `/review/<token>`. The token is an HMAC-SHA256 over the approval ID, the action and the expiry, with a key derived from the locker key. D1 stores only a hash of its nonce. GET and HEAD show the request and add an audit entry. They never decide or run anything. One POST decides. The decision, the used link and the audit event commit together, after the same checks as a web decision.
+- Links stop working after one decision, at expiry, when the request ends another way, or when the channel is replaced, turned off or removed. Forged links are refused before the database is used.
+- `src/access.ts` already met DESIGN.md §9 and has no code change here. The property suite now also compares 3,000 generated rule trees (409,792 decisions) and 40,000 generated paths with independent references. Each tree is checked again after agents, tokens, rules and a lock change. Eight deliberately broken evaluators each failed the suite. Three other seeds passed. Moves (§9.14 cases 27–29) do not exist yet.
+- An independent review found no blocker, one high and one medium issue. Both were fixed with tests that failed first. The phone page hid fewer invisible characters than the web diff, so tag characters could hide text in an approved file. It now escapes every character the diff does, plus line separators and a leading byte-order mark. A forged POST wrote an audit row. It now writes nothing.
+- Added `agentlocker connect` for Claude Code, Codex, Cursor and generic clients. It checks the token on `/mcp` and prints the config. Only `--write` changes a file, after a backup. It can create a scoped agent. Configs name a variable and never hold a token.
+- Checks on Node 26.13.1, all on the same source tree: `npm run typecheck` passed. `npm test` passed **629/629 in 37 files**. `npm run test:browser` passed **145/145 in 5 files**. `npm run test:mcp` passed **5/5 groups**. `npm run test:smoke -- --local` passed **16/16**. `npm run build` and `git diff --check` passed. The app entry is 119.61 kB gzipped. An earlier `npm test` failed on a port clash: `tests/viewers-browser.test.ts` uses fixed port 18771, and a second copy of the browser suite was running. It passed when run alone.
+- Claude Code 2.1.357 connected to a local locker with the config that `connect --write` produced, and was refused with a wrong token. Inspected 32 screenshots at 1280 and 390 px in both themes. Fixed a fade that hid the bottom border of the review card.
+- Open: no message has been sent through a real Telegram bot, ntfy topic or webhook. Cursor has not been run, and Codex was only checked to parse its config. There are no reminders, retries, webhook signatures or custom ntfy servers. Outside the replacement diff, the web app still shows some invisible characters as nothing, as before. Migration 0007 has not been applied to a deployed locker. No push or deployment.

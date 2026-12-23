@@ -46,7 +46,8 @@ when your use fits the free allowance. See [Cloudflare's R2 setup guide](https:/
    and R2. The script applies migrations, deploys, and sets the assigned origin.
 4. Open the printed URL. Sign in with the owner token and confirm setup defaults.
 5. Create a disabled agent, grant a narrow folder, issue a task token, then
-   review its grants and enable it. Keep the web app open for approvals.
+   review its grants and enable it. Keep the web app open for approvals, or turn on
+   **Settings → Remote notifications**.
 
 The [deployment guide](docs/deploy.md) covers terminal login, safe retries,
 and the opt-in smoke test. Fresh-account button deployment remains unverified.
@@ -69,8 +70,9 @@ An agent cannot change its grants, approve its own requests, or edit the audit
 log. Owners can revoke one agent without replacing every agent's credentials.
 
 Approvals persist until decided or expired. The default deadline is 15 minutes.
-Keep the web app open to review them. V1 has no phone push, ntfy, approval
-webhook, or approval links. A native iOS app with push is future work.
+Review them in the web app. You can also get a message in Telegram, ntfy or your
+own webhook. Its link opens the request on your phone. Opening it decides
+nothing. See [remote approvals](docs/remote-approvals.md). A native iOS app is future work.
 
 Agent Locker controls access through its interfaces. It cannot stop an agent
 from using a key or file it already has elsewhere. Remove direct copies of
@@ -84,6 +86,15 @@ Create a disabled agent in the owner app. Give it a narrow folder grant, such as
 `/notes/`. Issue an expiring task token. Review the grants, then enable the agent.
 Save its token in the agent runtime's private credential settings. Never give
 an agent your owner token, encryption key, or Cloudflare credentials.
+
+The CLI can check a token and print the MCP config for Claude Code, Codex or
+Cursor. It changes no files unless you add `--write`:
+
+```sh
+agentlocker connect --client claude
+```
+
+See [connect](packages/cli/README.md#connect-a-client) for options.
 
 | Interface | Start here |
 | --- | --- |

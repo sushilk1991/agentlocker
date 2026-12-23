@@ -16,6 +16,49 @@ follows the [Streamable HTTP transport specification](https://modelcontextprotoc
 
 ## Connect
 
+The [CLI](../packages/cli/README.md#connect-a-client) prints these configs and
+checks the token on `/mcp`. Each one names an environment variable. Keep the
+token itself out of the file.
+
+Claude Code, in `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "agentlocker": {
+      "type": "http",
+      "url": "https://<your-worker>/mcp",
+      "headers": { "Authorization": "Bearer ${AGENTLOCKER_TOKEN}" }
+    }
+  }
+}
+```
+
+Codex, in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.agentlocker]
+url = "https://<your-worker>/mcp"
+bearer_token_env_var = "AGENTLOCKER_TOKEN"
+```
+
+Cursor, in `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "agentlocker": {
+      "url": "https://<your-worker>/mcp",
+      "headers": { "Authorization": "Bearer ${env:AGENTLOCKER_AUTH}" }
+    }
+  }
+}
+```
+
+Cursor before 3.37 does not pass variables whose names end in `_TOKEN`. That is
+why its config uses `AGENTLOCKER_AUTH`. A desktop app sees only variables set
+before it starts.
+
 This example uses the official TypeScript client. Supply the URL and token
 through your environment.
 
@@ -44,7 +87,8 @@ try {
 Other clients must support bearer headers for remote Streamable HTTP. There is
 no MCP OAuth flow, client registration, or shared OAuth login in v1. Use the plain
 HTTP API or the [CLI](../packages/cli/README.md) if your client cannot set these
-headers. No named coding or personal agent client has been manually verified yet.
+headers. Claude Code 2.1.357 connected to a local locker with the
+config above. Codex was checked to parse its config. Cursor has not been run.
 
 ## Tools
 
@@ -90,8 +134,8 @@ logical request. Changed input under that key fails with `idempotency_conflict`.
 
 Folder rules can gate deletes and replacements. Every proxy send needs approval, including
 GET and HEAD. Owner rules can also gate reads and listings. The owner opens
-the web app at the deployment URL to approve or deny them. V1 has no phone push
-or approval links. A native iOS app with push is future work.
+the web app, or a [signed link](remote-approvals.md) sent to their phone, to
+approve or deny them. Agents never receive that link.
 
 Tool results have `structuredContent` and short text. `structuredContent` includes
 `request_id` and the action fields when applicable: `id`, `approval_id`, `status`,

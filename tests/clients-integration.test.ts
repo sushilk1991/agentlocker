@@ -70,6 +70,19 @@ describe('published client flows against the bundled Worker over HTTP',()=>{
   const saved=await readFile(join(dir,'no-config'),'utf8');expect(JSON.parse(saved)).toEqual({url:origin,label:'coding-task'});
   for(const value of [agent.t.token,f.env.OWNER_TOKEN,CANARY])expect(saved.includes(value)).toBe(false);
  });
+ it('connects a client end to end: a scoped agent, a working /mcp token, and a config that holds neither credential',async()=>{
+  const existing=await cli(['connect','--client','codex']);expect(existing.code).toBe(0);
+  expect(existing.value.check).toMatchObject({ok:true,tools:10});expect(existing.value.config).toBe(`[mcp_servers.agentlocker]\nurl = "${origin}/mcp"\nbearer_token_env_var = "AGENTLOCKER_TOKEN"\n`);
+  const file=join(dir,'mcp.json'),created=await cli(['connect','--client','claude','--name','Connected agent','--folder','/connected/','--write','--output',file]);
+  expect(created.code).toBe(0);expect(created.value.check).toMatchObject({ok:true,agent:'Connected agent'});
+  const saved=await readFile(file,'utf8');for(const value of [created.value.token,agent.t.token,f.env.OWNER_TOKEN])expect(saved.includes(value)).toBe(false);
+  const connected=new AgentLocker({base_url:origin,token:created.value.token});
+  expect((await connected.identity()).grants.folders).toMatchObject([{prefix:'/connected/',read:1,write:0,delete:0}]);
+  await expect(connected.files.write('/connected/a',Uint8Array.of(1),{create_only:true,media_type:'text/plain',idempotency_key:key()})).rejects.toMatchObject({status:403});
+  const refused=await cli(['connect','--client','claude','--write','--output',join(dir,'refused.json')],'al_'+'0'.repeat(64));
+  expect(refused.code).toBe(1);expect(refused.value.error.code).toBe('unauthorized');expect(await readdir(dir)).not.toContain('refused.json');
+  expect((await cli(['connect','--client','claude'],f.env.OWNER_TOKEN)).code).toBe(1);
+ });
  it('streams a 10 MiB file through HTTP, preserves bytes, and deduplicates with the same key',async()=>{
   const bytes=Uint8Array.from({length:10*1024*1024},(_,i)=>i%256),idempotency_key=key();
   const first=await sdk.files.write('/mine/large',new Blob([bytes]).stream(),{create_only:true,media_type:'application/octet-stream',idempotency_key});

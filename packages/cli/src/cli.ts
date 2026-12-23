@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { AgentLocker, AgentLockerError, Download, HttpClient, isAction, newIdempotencyKey, type Action, type ProxyRequest } from '@agentlocker/sdk';
+import { checkMcp, clientConfig, clients, connectionText, writeConfig, type ClientName, type Connection } from './connect.js';
 import { HELP } from './help.js';
 import { safeJson, saveDownload, saveStream } from './io.js';
 import { loadReview, verifyReview, type ReviewFile } from './review.js';
@@ -17,10 +18,11 @@ const common = ['json','config','locker-url','help'];
 const waitFlags = ['wait','no-wait','timeout'];
 const mutationFlags = ['idempotency-key'];
 const pageFlags = ['cursor','limit'];
-const booleans = new Set(['json','help','force','wait','no-wait']);
+const booleans = new Set(['json','help','force','wait','no-wait','write']);
+const repeated = new Set(['header','folder']);
 const allFlags = [...new Set([...common, ...waitFlags, ...mutationFlags, ...pageFlags,
  'url','query','agent','change','prefix','from','to','label','output','force','revision','type','secret','method','header','body-file','name','description','status',
- 'expires-in','file','state','offset','review','digest','reason','filter','format'])];
+ 'expires-in','file','state','offset','review','digest','reason','filter','format','client','folder','access','write'])];
 function invalid(message: string): never { throw new AgentLockerError('invalid_arguments', 0, message); }
 function number(value: unknown, fallback?: number) {
  if (value === undefined && fallback !== undefined) return fallback;
@@ -48,7 +50,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
  };
  try {
   const parsed = parseArgs({ args: argv, allowPositionals: true, strict: true, options: Object.fromEntries(allFlags.map(name => [name,
-   { type: booleans.has(name) ? 'boolean' : 'string', ...(name === 'header' ? {multiple: true} : {}) }])) as Record<string, {type:'boolean'|'string';multiple?:boolean}> });
+   { type: booleans.has(name) ? 'boolean' : 'string', ...(repeated.has(name) ? {multiple: true} : {}) }])) as Record<string, {type:'boolean'|'string';multiple?:boolean}> });
   const flags = parsed.values, words = parsed.positionals;
   if (flags.wait && flags['no-wait']) invalid('Choose --wait or --no-wait.');
   if (flags.timeout !== undefined) number(flags.timeout);
@@ -68,8 +70,10 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') invalid('Could not read the configuration file.'); }
   const url = (typeof flags['locker-url'] === 'string' ? flags['locker-url'] : verb === 'send' ? undefined : typeof flags.url === 'string' ? flags.url : undefined) ?? env.AGENTLOCKER_URL ?? config.url;
   if (!url) invalid('Set AGENTLOCKER_URL or pass --locker-url <origin>.');
-  const token = admin ? env.AGENTLOCKER_OWNER_TOKEN : env.AGENTLOCKER_TOKEN;
-  if (!token) invalid(admin ? 'Set AGENTLOCKER_OWNER_TOKEN for admin commands.' : 'Set AGENTLOCKER_TOKEN. Tokens are never saved to config.');
+  const creating = verb === 'connect' && flags.name !== undefined;
+  const token = admin || creating ? env.AGENTLOCKER_OWNER_TOKEN : env.AGENTLOCKER_TOKEN;
+  if (!token) invalid(admin ? 'Set AGENTLOCKER_OWNER_TOKEN for admin commands.' : creating ? 'Set AGENTLOCKER_OWNER_TOKEN to create an agent.'
+   : verb === 'connect' ? 'Set AGENTLOCKER_TOKEN, or pass --name and --folder to create an agent.' : 'Set AGENTLOCKER_TOKEN. Tokens are never saved to config.');
   const options = { base_url: url, token, fetch: context.fetch, signal: context.signal };
   const sdk = new AgentLocker(options), http = new HttpClient(options);
   const call = { signal: context.signal };
@@ -86,7 +90,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     ? await sdk.actions.wait(value.id, {...call, timeout_ms: number(flags.timeout, 60) * 1000}) : value;
   };
   const outputFile = async (download: Download) => saveDownload(required('output'), download, !!flags.force);
-  let value: any;
+  let value: any, text: string | undefined;
   switch (verb) {
    case 'configure': {
     allowed('url','label'); arity(0);
@@ -95,6 +99,46 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     // The temporary file never contains credentials. Config may include only these fields.
     await writeFile(configPath, safeJson({url: http.base_url, ...(flags.label ? {label: required('label')} : {})}, true) + '\n', {mode:0o600});
     value = {configured:true, config:configPath, url:http.base_url, identity, credential:'Set AGENTLOCKER_TOKEN in your environment. It was not saved.'}; break;
+   }
+   case 'connect': {
+    allowed('url','client','name','folder','access','expires-in','write','output'); arity(0);
+    const client = required('client') as ClientName; if (!clients.includes(client)) invalid('Choose --client claude, codex, cursor or generic.');
+    if (flags.output !== undefined && !flags.write) invalid('Use --output with --write.');
+    const setup = clientConfig(client, http.base_url, env.HOME ?? homedir(), env.CODEX_HOME || undefined);
+    if (flags.write && !setup.file && !flags.output) invalid('Pass --output <file> with --write. A generic client has no standard config file.');
+    if (!creating && ['folder','access','expires-in'].some(name => flags[name] !== undefined)) invalid('Pass --name to create an agent with these limits.');
+    let agentToken = token;
+    const result = {client, url: http.base_url + '/mcp', config: setup.text, environment_variable: setup.variable, ...(setup.file ? {config_file: setup.file} : {})} as Connection;
+    if (creating) {
+     const access = flags.access ?? 'read'; if (access !== 'read' && access !== 'edit') invalid('Choose --access read or edit.');
+     const folders = [...new Set((flags.folder ?? []) as string[])]; if (!folders.length) invalid('Pass --folder /path/ for each folder this agent may use.');
+     const name = required('name'), edit = access === 'edit', lifetime_ms = number(flags['expires-in'], 7 * 86400) * 1000;
+     // The agent stays off until its folders and token exist, so a failure leaves nothing usable.
+     const agent = await ownerJson('agents','POST',{name,description:`Connected with ${client}`}), path = 'agents/' + encodeURIComponent(agent.id);
+     try {
+      await ownerJson(path + '/grants','PUT',{expected_version:agent.version,folders:folders.map(prefix => ({prefix,read:true,write:edit,delete:edit})),secrets:[]});
+      agentToken = (await ownerJson(path + '/tokens','POST',{label:`${client} on this computer`,lifetime_ms})).token;
+      await ownerJson(path,'PATCH',{status:'enabled'});
+     } catch (error) {
+      if (error instanceof AgentLockerError) throw new AgentLockerError(error.code,error.status,`${error.message} Agent ${agent.id} was created but not finished. Remove it in Agents, then try again.`,error.request_id);
+      throw error;
+     }
+     key = undefined;
+     Object.assign(result,{agent:{id:agent.id,name:agent.name},token:agentToken,sensitive:true,warning:'This token is shown once. Store it securely. It cannot be retrieved again.'});
+    }
+    try {
+     const identity = await new AgentLocker({...options, token:agentToken}).identity(call), mcp = await checkMcp(http.base_url,agentToken,context.fetch ?? fetch,context.signal);
+     result.check = {ok:true,agent:identity.agent.name,...mcp};
+    } catch (error) {
+     // A new token is printed even when the check fails, because it is shown only once.
+     if (!creating || !(error instanceof AgentLockerError)) throw error;
+     result.check = {ok:false,code:error.code,message:error.message,...(error.request_id ? {request_id:error.request_id} : {})};
+    }
+    if (flags.write && result.check.ok) {
+     try { result.written = await writeConfig(setup, flags.output === undefined ? undefined : required('output')); }
+     catch (error) { if (!creating) throw error; result.warning += ` The config file was not changed: ${error instanceof AgentLockerError ? error.message : 'it could not be written.'}`; }
+    }
+    value = result; text = connectionText(result, !!flags.write); break;
    }
    case 'whoami': allowed('url'); arity(0); value = await sdk.identity(call); break;
    case 'search': {
@@ -218,11 +262,12 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
   }
   if (key && typeof value === 'object') value = {...value,idempotency_key:key};
   // Values from the service are rendered as JSON text; terminal control bytes are escaped.
-  if (!machine && isAction(value)) {
+  if (!machine && text !== undefined) out(text);
+  else if (!machine && isAction(value)) {
    out(safeJson({state:value.status,action_id:value.id,approval_id:value.approval_id,expires_at:value.expires_at,request_id:value.request_id,
     ...(key?{idempotency_key:key}:{}),...(value.status==='unknown'?{warning:'Check the provider before submitting another send.'}:{})},true)+'\n');
   } else out(safeJson(value,!machine)+'\n');
-  return exitCode(value);
+  return verb === 'connect' && !value.check.ok ? 1 : exitCode(value);
  } catch (error) {
   const known = error instanceof AgentLockerError;
   const code = known ? error.code : (error as NodeJS.ErrnoException)?.code === 'EEXIST' ? 'output_exists' : 'client_error';
