@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
-import { copyFile, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { copyFile, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, parse, resolve } from 'node:path';
 import { AgentLockerError } from '@agentlocker/sdk';
 import { safeJson } from './io.js';
 
@@ -43,11 +43,22 @@ export function mergeConfig(config: ClientConfig, current: string): string | nul
  const indent = /\n([ \t]+)"/.exec(current)?.[1] ?? 2;
  return JSON.stringify({ ...data, mcpServers: { ...servers, [server]: config.entry } }, null, indent) + '\n';
 }
-/** Existing files are copied first, then replaced in one step. Links keep pointing at the same file. */
+/** A cloned project can hold links to any file on this computer, so no part of the path may be one. */
+async function refuseLinks(file: string) {
+ let path = file;
+ do {
+  const link = await lstat(path).then(info => info.isSymbolicLink(), (error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
+  if (link) fail(`${path} is a symbolic link. Nothing was changed. If you trust it, pass its real path with --output.`);
+  path = dirname(path);
+  // A folder directly under the root can be a system link, such as /tmp on macOS.
+ } while (dirname(path) !== parse(path).root);
+}
+/** Existing files are copied first, then replaced in one step. */
 export async function writeConfig(config: ClientConfig, output: string | undefined, now = new Date()) {
  const named = output ?? config.file; if (!named) return fail('Pass --output <file> with --write. A generic client has no standard config file.');
- let file = resolve(named), mode = 0o600, current: string | undefined;
- try { file = await realpath(file); mode = (await stat(file)).mode & 0o777; current = await readFile(file, 'utf8'); }
+ const file = resolve(named); await refuseLinks(file);
+ let mode = 0o600, current: string | undefined;
+ try { mode = (await stat(file)).mode & 0o777; current = await readFile(file, 'utf8'); }
  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
  const next = mergeConfig(config, current ?? ''); if (next === null) return { file, changed: false };
  let backup: string | undefined;

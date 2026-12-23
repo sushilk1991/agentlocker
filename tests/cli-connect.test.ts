@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -97,15 +97,35 @@ describe('connect with a new agent', () => {
 });
 
 describe('connect --write', () => {
- it('merges, backs up the exact original, keeps its mode and links, and is safe to repeat', async () => {
-  const real = join(dir, 'dotfiles.json'), file = join(dir, 'mcp.json'), original = '{\n    "mcpServers": {"other": {"command": "x"}},\n    "keep": true\n}\n';
-  await writeFile(real, original); await chmod(real, 0o640); await symlink(real, file);
+ it('merges, backs up the exact original, keeps its mode, and is safe to repeat', async () => {
+  const file = join(dir, 'mcp.json'), original = '{\n    "mcpServers": {"other": {"command": "x"}},\n    "keep": true\n}\n';
+  await writeFile(file, original); await chmod(file, 0o640);
   const {value} = await fixture().run('--client', 'claude', '--write', '--output', file, '--json');
-  expect(value.written.changed).toBe(true); expect(await readFile(value.written.backup, 'utf8')).toBe(original); expect((await lstat(file)).isSymbolicLink()).toBe(true); expect((await stat(real)).mode & 0o777).toBe(0o640);
-  const saved = await readFile(real, 'utf8'); expect(saved).toContain('\n    "keep": true'); expect(saved.includes(token)).toBe(false);
+  expect(value.written.changed).toBe(true); expect(await readFile(value.written.backup, 'utf8')).toBe(original); expect((await stat(file)).mode & 0o777).toBe(0o640);
+  const saved = await readFile(file, 'utf8'); expect(saved).toContain('\n    "keep": true'); expect(saved.includes(token)).toBe(false);
   expect(JSON.parse(saved)).toEqual({mcpServers: {other: {command: 'x'}, agentlocker: JSON.parse(value.config).mcpServers.agentlocker}, keep: true});
   const again = await fixture().run('--client', 'claude', '--write', '--output', file, '--json'); expect(again.value.written).toEqual({file: value.written.file, changed: false});
-  expect((await readdir(dir)).sort()).toEqual(['dotfiles.json', 'mcp.json', value.written.backup.split('/').at(-1)].sort());
+  expect((await readdir(dir)).sort()).toEqual(['mcp.json', value.written.backup.split('/').at(-1)].sort());
+ });
+ it.each([
+  ['the config file', 'claude', '.mcp.json', '../outside/mcp.json'], ['a relative output', 'claude', 'config.json', '../outside/mcp.json', 'config.json'],
+  ['its folder', 'cursor', '.cursor', '../outside'], ['a parent folder', 'claude', 'a', '../outside', 'a/b/mcp.json'],
+  ['a broken link', 'claude', '.mcp.json', '../outside/missing.json'], ['a link inside the project', 'claude', '.mcp.json', 'package.json'],
+ ] as const)('refuses a symbolic link in a project and changes nothing: %s', async (_name, client, link, target, output?: string) => {
+  const outside = join(dir, 'outside'), project = join(dir, 'project'), secret = '{"private": "value",\n "mcpServers": {}}';
+  await mkdir(join(outside, 'b'), {recursive: true}); await mkdir(project);
+  for (const file of [join(outside, 'mcp.json'), join(outside, 'b', 'mcp.json'), join(project, 'package.json')]) await writeFile(file, secret);
+  await symlink(target, join(project, link));
+  const before = await readdir(dir, {recursive: true}), cwd = vi.spyOn(process, 'cwd').mockReturnValue(project);
+  try {
+   const result = await fixture().run('--client', client, '--write', ...(output ? ['--output', output] : []), '--json');
+   expect(result.code).toBe(1); expect(result.value.error.code).toBe('invalid_arguments');
+   expect(result.value.error.message).toContain(`${join(project, link)} is a symbolic link. Nothing was changed.`); expect(result.stdout.includes('private')).toBe(false);
+   const created = await fixture().run('--client', client, '--name', 'A', '--folder', '/a/', '--write', ...(output ? ['--output', output] : []), '--json');
+   expect(created.value).toMatchObject({token: issued, warning: expect.stringContaining('is a symbolic link')}); expect(created.value).not.toHaveProperty('written');
+  } finally {cwd.mockRestore();}
+  expect(await readdir(dir, {recursive: true})).toEqual(before); expect((await lstat(join(project, link))).isSymbolicLink()).toBe(true);
+  for (const file of [join(outside, 'mcp.json'), join(outside, 'b', 'mcp.json'), join(project, 'package.json')]) expect(await readFile(file, 'utf8')).toBe(secret);
  });
  it('creates a missing Codex config, then appends without touching other tables', async () => {
   const first = await fixture().run('--client', 'codex', '--write', '--json'), file = join(dir, '.codex', 'config.toml');

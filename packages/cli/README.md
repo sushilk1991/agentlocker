@@ -47,6 +47,11 @@ entries stay. An existing file is copied to `<file>.backup-<time>` first. A file
 with comments, or one it cannot edit safely, is left alone with an error.
 Nothing is written if the check fails.
 
+`--write` refuses a path that is, or passes through, a symbolic link. A project
+you cloned could use one to change a file elsewhere. If your own config is a
+link, pass its real path with `--output`. Folders directly under the root, such
+as `/tmp` on macOS, can be links.
+
 The config names an environment variable. It never contains the token. Set that
 variable where the client starts. Cursor uses `AGENTLOCKER_AUTH` because versions
 before 3.37 do not pass names ending in `_TOKEN`.
