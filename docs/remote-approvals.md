@@ -45,7 +45,9 @@ Invisible characters appear as codes such as `\u{e0041}`. Use **Open the full re
 - A changed link fails before the database is used. It leaves no audit entry.
 - D1 stores only a hash of the link's random value. A database copy cannot rebuild a link.
 - The server repeats every normal check: credential, grants, file version, policy and expiry.
-- Replacing, turning off or removing a channel stops the links it sent.
+- Replacing, turning off or removing a channel stops the links it sent. A message
+  still being prepared for the old channel gets no link and is not sent, even if
+  you add the channel again at once.
 - Changing `LOCKER_ENCRYPTION_KEY` or `DEPLOYMENT_ID` stops all links. Use the web app.
 
 Limits are 60 views and 10 decision attempts per link each minute. Decisions from

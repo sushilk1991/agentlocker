@@ -99,7 +99,7 @@ async function send(c: Context, channel: Row, message: Message, fetcher: typeof 
 }
 async function record(c: Context, channel: Row, target: string, result: string, ids: {actionId?: string; approvalId?: string} = {}, operation = 'notification.send') {
  await c.env.DB.batch([
-  statement(c,`UPDATE notification_channels SET last_attempt_at=${NOW},last_result=? WHERE kind=? AND version=?`,result,channel.kind,channel.version),
+  statement(c,`UPDATE notification_channels SET last_attempt_at=${NOW},last_result=? WHERE kind=? AND version=? AND nonce=?`,result,channel.kind,channel.version,channel.nonce),
   auditStatement(c,operation,target,result==='sent'?'allow':'deny',result==='sent'?'sent':'failed',{...ids,reason:result,metadata:{channel:channel.kind}}),
  ]);
 }
@@ -115,7 +115,7 @@ export async function deliverApproval(c: Context, approvalId: string, fetcher: t
  const {ask,subject} = describe(a,await actionInput(c,a)), minutes = Math.max(1,Math.round((a.expires_at-Date.now())/60000));
  const system: Context = {...c,actor:{kind:'owner',name:'System'}}, ids = {actionId:a.id as string,approvalId};
  await Promise.all(channels.map(async channel => {
-  const link = await newLink(c,approvalId,a.expires_at,{kind:channel.kind,version:channel.version});
+  const link = await newLink(c,approvalId,a.expires_at,{kind:channel.kind,version:channel.version,nonce:channel.nonce});
   // The link and the audit intent exist before anything leaves the Worker.
   await c.env.DB.batch([...link.statements,auditStatement(system,'notification.send',a.target,'allow','intent',{...ids,metadata:{channel:channel.kind}})]);
   const message: Message = {title:`${visibleText(a.agent_name)} asks to ${ask}`,subject:visibleText(subject),note:`Expires in ${minutes} minute${minutes===1?'':'s'}.`,url:link.url,

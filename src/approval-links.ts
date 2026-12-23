@@ -25,13 +25,15 @@ export async function readLink(env: Env, token: string): Promise<Link> {
  assert(link.expires>Date.now(),'link_expired',410);
  return link;
 }
-/** The nonce leaves this function only inside the returned link. */
-export async function newLink(c: Context, approval: string, expires: number, channel: {kind: string; version: number}) {
+/** Versions restart when a channel is removed and created again. The random nonce that sealed its details does not repeat. */
+export interface ChannelState {kind: string; version: number; nonce: string}
+/** The link nonce leaves this function only inside the returned link. */
+export async function newLink(c: Context, approval: string, expires: number, channel: ChannelState) {
  const link: Link = {approval,action:'review',expires,nonce:url64(crypto.getRandomValues(new Uint8Array(32)))};
  return {url:c.env.PUBLIC_ORIGIN+linkPath+await signLink(c.env,link), statements:[
   statement(c,`INSERT INTO approval_links(nonce_hash,approval_id,channel,created_at,expires_at)
-   SELECT ?,p.id,n.kind,${NOW},p.expires_at FROM approvals p JOIN notification_channels n ON n.kind=? AND n.version=? AND n.enabled=1
-   WHERE p.id=? AND p.expires_at=? AND p.state='pending'`,await sha(link.nonce),channel.kind,channel.version,approval,expires),
+   SELECT ?,p.id,n.kind,${NOW},p.expires_at FROM approvals p JOIN notification_channels n ON n.kind=? AND n.version=? AND n.nonce=? AND n.enabled=1
+   WHERE p.id=? AND p.expires_at=? AND p.state='pending'`,await sha(link.nonce),channel.kind,channel.version,channel.nonce,approval,expires),
   ...changedOne(c),
  ]};
 }

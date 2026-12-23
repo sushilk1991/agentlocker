@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index';
-import { signLink, readLink, type Link } from '../src/approval-links';
+import { newLink, signLink, readLink, type Link } from '../src/approval-links';
 import { setAgentStatus } from '../src/agents';
 import { decideApproval, reviewApproval, sweepActions } from '../src/approvals';
 import { gateFileRead } from '../src/file-read-actions';
 import { submitDelete, submitWrite } from '../src/file-actions';
-import { readNotifications, removeChannel, saveChannel, testChannel } from '../src/notifications';
+import { deliverApproval, readNotifications, removeChannel, saveChannel, testChannel } from '../src/notifications';
 import { submitProxy } from '../src/proxy';
 import { bytes, open, sha, visibleText } from '../src/security';
 import { reveal } from '../web/src/lib/review-diff';
@@ -138,6 +138,28 @@ describe('notification delivery', () => {
   expect(await stateOf(action.approval_id!)).toEqual({status: 'pending', state: 'pending'});
   const url = await linkFor(action), nonce = url.split('.').at(-2)!, dump = JSON.stringify(await tables());
   expect(dump.includes(nonce)).toBe(false); expect(dump.includes(await sha(nonce))).toBe(true); expect(dump.includes(url.split('/review/')[1])).toBe(false);
+ });
+ it('stops a delivery that was in flight when its channel was removed and created again', async () => {
+  const channel = () => f.db.prepare("SELECT * FROM notification_channels WHERE kind='webhook'").first<{kind: string; version: number; nonce: string; last_result: string | null}>();
+  const recreate = async (url: string) => {await removeChannel(f.context(), 'webhook', (await channel())!.version, key()); await save('webhook', {url});}, replacement = 'https://hooks.example.com/replacement';
+  const links = async () => (await f.db.prepare('SELECT * FROM approval_links WHERE approval_id=? AND used_at IS NULL AND revoked_at IS NULL').bind(action.approval_id).all()).results;
+  await recreate(webhook); const action = await ask(); await settle();
+  const old = (await channel())!; expect(old.version).toBe(1);
+  // The delivery has read the old channel. The owner replaces it just before the link is stored.
+  const inFlight = recorder(), c = {...agent.c, env: {...f.env, DB: {prepare: (sql: string) => f.db.prepare(sql), batch: async (statements: D1PreparedStatement[]) => {
+   if ((await channel())!.nonce === old.nonce) await recreate(replacement);
+   return f.db.batch(statements);
+  }} as unknown as D1Database}};
+  await deliverApproval(c, action.approval_id!, inFlight.fetch);
+  const current = (await channel())!; expect(current.version).toBe(old.version); expect(current.nonce).not.toBe(old.nonce);
+  expect(inFlight.sent).toEqual([]); expect(await links()).toEqual([]); expect(current.last_result).toBeNull();
+  const expires = (await f.db.prepare('SELECT expires_at FROM approvals WHERE id=?').bind(action.approval_id).first<number>('expires_at'))!, late = await newLink(agent.c, action.approval_id!, expires, old);
+  await expect(f.db.batch(late.statements)).rejects.toThrow('file_commit_conflict'); expect((await call(late.url)).status).toBe(404);
+  // A slow result from the old destination must not be shown for the new one.
+  await testChannel(f.context(), 'webhook', key(), (async () => {await recreate(replacement); return new Response(null, {status: 500});}) as unknown as typeof fetch); expect((await channel())!.last_result).toBeNull();
+  const fresh = recorder(); await deliverApproval(agent.c, action.approval_id!, fresh.fetch);
+  expect(fresh.sent.map(sent => sent.url)).toEqual([replacement]); expect(await links()).toHaveLength(1); expect((await call(fresh.sent[0].body.url)).status).toBe(200);
+  await decideApproval(f.context(), action.approval_id!, (await reviewApproval(f.context(), action.approval_id!)).digest, 'deny'); await save('webhook', {url: webhook});
  });
  it('shapes Telegram and ntfy messages with a review button and no preview or active agent text', async () => {
   await save('telegram', {bot_token: botToken, chat_id: chat}); await save('ntfy', {topic});
