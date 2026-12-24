@@ -51,14 +51,16 @@ describe.each(browserMatrix)('React owner management at $width px in $theme with
  async function owner(route: string, method: string, body: unknown) {
   return f.runtime.dispatchFetch(origin + '/api/v1/owner/' + route, {method, headers: {authorization: 'Bearer ' + f.env.OWNER_TOKEN, 'content-type': 'application/json', 'idempotency-key': key()}, body: JSON.stringify(body)});
  }
- it('starts in Files with Keys off and persists the owner’s advanced setting between sessions', async () => {
+ it('starts on Home with Keys off and persists the owner’s advanced setting between sessions', async () => {
   // Start without the legacy fixture's opt-in. The real setup creates the settings row.
   await f.db.prepare('DELETE FROM settings').run();
   await login('/');
   await page.getByLabel('I saved my owner token').check();
   await page.getByRole('button', {name: 'Confirm and finish setup'}).click();
-  await ui(page).toHaveURL(origin + '/files');
-  await ui(page.getByText('No files yet')).toBeVisible();
+  await ui(page).toHaveURL(origin + '/');
+  await ui(page.getByRole('heading', {name: 'Protected'})).toBeVisible(); await ui(page.getByText('0 agents connected')).toBeVisible();
+  await ui(page.getByRole('heading', {name: 'Keys in the vault'})).toHaveCount(0);
+  await nav('Files'); await ui(page.getByText('No files yet')).toBeVisible();
   if (width === 390) await page.getByRole('button', {name: 'Open navigation'}).click();
   await ui(page.getByRole('link', {name: /^(Keys|Approvals)$/})).toHaveCount(0);
   await page.getByRole('link', {name: 'Settings', exact: true}).click();

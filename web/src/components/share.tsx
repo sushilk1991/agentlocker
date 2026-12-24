@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, Clock3, Lock, ShieldCheck } from 'lucide-react';
+import { Clock3, Lock, ShieldCheck } from 'lucide-react';
 import { type Bits, type ShareLevel, type ShareRow, type ShareUpdate } from '../lib/api';
 import { useSession } from '../lib/session';
 import { visibleText } from '../lib/review';
@@ -8,6 +8,7 @@ import { stamp } from '../lib/management';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
+import { Chip, useAgentOrder } from './pass';
 import { Skeleton } from './ui/skeleton';
 
 const levels = {
@@ -30,7 +31,7 @@ function AccessRow({row, resource, locked, busy, status, save}: {
 }) {
  const [editingExpiry, setEditingExpiry] = useState(false);
  const {level, expiresAt, agentId, inherited} = row;
- const name = visibleText(row.name);
+ const name = visibleText(row.name), order = useAgentOrder()(agentId);
  const block = row.via.find(rule => rule.effect === 'deny' && !rule.lock);
  const parentBlock = block && block.resource !== resource;
  const parents = row.via.filter(rule => rule.effect === 'allow' && rule.resource !== resource);
@@ -58,7 +59,7 @@ function AccessRow({row, resource, locked, busy, status, save}: {
    : {agentId, level: next}]});
  }
  return <li className="share-row">
-  <div className="agent-label"><Bot size={16} /><strong><bdi>{name}</bdi></strong>{row.status === 'disabled' && <Badge>Off</Badge>}</div>
+  <div className="agent-label"><Chip order={row.status === 'disabled' ? -1 : order} /><strong><bdi>{name}</bdi></strong>{row.status === 'disabled' && <Badge>Off</Badge>}</div>
   <div className="share-controls">
    {canExpire && <Button type="button" variant="ghost" aria-label={'Expires for ' + name} title="Expires…" aria-expanded={editingExpiry}
     disabled={busy} onClick={() => setEditingExpiry(!editingExpiry)}><Clock3 size={16} /></Button>}

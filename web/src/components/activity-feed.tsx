@@ -1,24 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, BellOff, Clock3, Eye, FilePenLine, FilePlus2, FolderOpen, History, Search, Trash2, Undo2, Zap } from 'lucide-react';
+import { Ban, BellOff, Clock3, Eye, FilePenLine, FilePlus2, FolderOpen, History, Search, Send, Trash2, Undo2, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import type { AuditEvent } from '../lib/api';
 import { useSession } from '../lib/session';
-import { stamp, useOwnerTask } from '../lib/management';
+import { ago, stamp, useOwnerTask } from '../lib/management';
 import { visibleText } from '../lib/review';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 import { ConfirmDialog } from './ui/confirm-dialog';
+import { Chip, useAgentOrder } from './pass';
 import './activity.css';
-
-export function ago(timestamp: number) {
- const minutes = Math.floor((Date.now() - timestamp) / 60000);
- if (minutes < 1) return 'just now';
- if (minutes < 60) return minutes + 'm ago';
- if (minutes < 1440) return Math.floor(minutes / 60) + 'h ago';
- return Math.floor(minutes / 1440) + 'd ago';
-}
 
 function day(timestamp: number) {
  const date = new Date(timestamp), today = new Date();
@@ -29,7 +22,7 @@ function day(timestamp: number) {
 }
 
 function metadata(event: AuditEvent) {
- return JSON.parse(event.metadata) as {revision?: string; previous_revision?: string | null; denied_by?: string};
+ return JSON.parse(event.metadata) as {revision?: string; previous_revision?: string | null; denied_by?: string; method?: string; hostname?: string; upstream_status?: number};
 }
 function previous(event: AuditEvent) {
  const fields = metadata(event);
@@ -52,13 +45,16 @@ function groupEvents(events: AuditEvent[], collapse: boolean) {
 }
 
 function describe(events: AuditEvent[]) {
- const [event] = events, {target, result, operation, decision} = event;
- if (operation === 'approval.decision') return [decision === 'deny' ? Ban : Clock3, decision === 'deny' ? 'denied a request for' : 'approved a request for', target] as const;
- if (operation === 'approval.invalidated' || operation === 'approval.expired') return [Clock3, 'closed a request for', target, result] as const;
+ const [event] = events, {result, operation, decision} = event, fields = metadata(event);
+ // A send is recorded against its key's ID. Show the request, never a bare ID.
+ const sending = operation.startsWith('proxy.') || !!event.approval_id && !event.target.startsWith('/');
+ const target = !sending ? event.target : fields.hostname ? `${fields.method} ${fields.hostname}` : 'a request with a saved key', about = target.startsWith('a request') ? '' : ' a request for';
+ if (operation === 'approval.decision') return [decision === 'deny' ? Ban : Clock3, (decision === 'deny' ? 'denied' : 'approved') + about, target] as const;
+ if (operation === 'approval.invalidated' || operation === 'approval.expired') return [Clock3, 'closed' + about, target, result] as const;
  if (operation.startsWith('notification.') && decision === 'deny') return [BellOff, 'could not send a notification for', target, event.reason_code.replaceAll('_', ' ')] as const;
  if (decision === 'deny') {
   const reason = event.reason_code === 'agent_disabled' ? 'Agent off' :
-   ({locked:'Locked', blocked:'Blocked', no_grant:'Not shared'} as Record<string, string>)[metadata(event).denied_by ?? ''] ??
+   ({locked:'Locked', blocked:'Blocked', no_grant:'Not shared'} as Record<string, string>)[fields.denied_by ?? ''] ??
    (event.reason_code === 'access_denied' ? 'Not shared' : event.reason_code.replaceAll('_', ' '));
   return [Ban, 'was refused', target, reason] as const;
  }
@@ -77,6 +73,8 @@ function describe(events: AuditEvent[]) {
   if (count > 1) return [Eye, 'read ' + count + ' files in', folder(target)] as const;
   return [Eye, operation === 'file.metadata' ? 'checked details for' : 'read', target] as const;
  }
+ if (operation === 'proxy.dispatch') return [Send, 'sent', target] as const;
+ if (operation === 'proxy.result') return [Send, 'got ' + (fields.upstream_status ?? 'an answer') + ' back from', 'its request'] as const;
  if (operation === 'identity.read') return [Eye, 'checked its access', ''] as const;
  if (operation === 'secrets.list') return [Eye, 'listed its keys', ''] as const;
  if (operation === 'action.result.read') return [Eye, 'read a result for', target] as const;
@@ -84,10 +82,10 @@ function describe(events: AuditEvent[]) {
 }
 
 function EventSummary({events}: {events: AuditEvent[]}) {
- const [event] = events, [Icon, verb, target, reason] = describe(events);
+ const [event] = events, [Icon, verb, target, reason] = describe(events), order = useAgentOrder()(event.agent_id);
  const directory = target.endsWith('/') || reason || !target.startsWith('/') ? '' : folder(target);
  return <>
-  <Icon size={16} aria-hidden="true" />
+  <Chip order={order} className={event.actor_kind === 'owner' ? 'chip-owner' : undefined}><Icon /></Chip>
   <span className="activity-description"><strong><bdi>{visibleText(event.actor_name)}</bdi></strong> {visibleText(verb)}{' '}
    <bdi>{visibleText(target.slice(directory.length))}</bdi>
    {directory && <span className="activity-location"> in <bdi>{visibleText(directory)}</bdi></span>}

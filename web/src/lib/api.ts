@@ -13,7 +13,7 @@ export interface Approval {
 }
 export interface ReviewInput {
  [key: string]: unknown;
- operation?: string; path?: string; expected_revision?: string | null; revision?: string;
+ operation?: string; path?: string; target?: string; parameters?: {q?: string; filters?: Record<string, unknown>}; expected_revision?: string | null; revision?: string;
  hash?: string; length?: number; previous_hash?: string; previous_length?: number;
  secret?: string; injection_header?: string; scheme?: string; value_version?: number;
  request?: {url: string; method: string; headers: Record<string, string>; body_base64: string; body_hash: string};

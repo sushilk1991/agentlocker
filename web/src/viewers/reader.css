@@ -8,7 +8,7 @@
 .file-actions > .button, .reader-heading .file-back { padding-inline: 8px; }
 .file-menu {
  position: absolute; right: 0; top: 100%; z-index: 4; width: 176px;
- padding: 4px; border: 1px solid var(--border); border-radius: 8px;
+ padding: 4px; border: 1px solid var(--border); border-radius: 16px;
  background: var(--card); box-shadow: 0 8px 32px #0002;
 }
 .file-menu button { display: block; text-align: start; width: 100%; padding: 8px 12px; border-radius: 4px; }
@@ -19,7 +19,7 @@
 .reader-tools { flex-wrap: wrap; margin-bottom: 12px; gap: 4px; }
 .reader-tools > button:not(.button) {
  display: inline-flex; align-items: center; justify-content: center; padding: 6px 8px;
- min-height: 32px; gap: 8px; font-weight: 500; border-radius: 6px; color: var(--muted);
+ min-height: 32px; gap: 8px; font-weight: 500; border-radius: 12px; color: var(--muted);
 }
 .reader-tools > button[aria-pressed=true]:not(.button), .reader-tools > button:not(.button):hover,
 .file-menu button:hover, .version-row:hover, .version-row[aria-pressed=true] { background: var(--wash); color: var(--foreground); }
@@ -29,12 +29,12 @@
 .editor textarea { min-height: max(340px, 54dvh); font: .93em/1.75 var(--mono); padding: 16px; tab-size: 2; }
 .editor .warning p { color: inherit; }
 .editor .warning pre { max-height: 180px; overflow: auto; }
-.html-preview { width: 100%; height: max(320px, 56dvh); border: 1px solid var(--border); border-radius: 6px; }
+.html-preview { width: 100%; height: max(320px, 56dvh); border: 1px solid var(--border); border-radius: 12px; }
 .history-heading { justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; }
 .timeline { max-height: 240px; overflow-y: auto; border-block: 1px solid var(--border); padding-block: 4px; }
 .version-row {
  display: grid; grid-template-columns: 4ch minmax(0, 1fr) auto minmax(32%, auto) 10ch;
- width: 100%; gap: 8px; align-items: center; text-align: start; padding: 10px 8px; border-radius: 6px;
+ width: 100%; gap: 8px; align-items: center; text-align: start; padding: 10px 8px; border-radius: 12px;
 }
 .version-row bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .version-row:focus-visible { outline-offset: -2px; }
@@ -42,10 +42,10 @@
 .version-row .badge { display: flex; align-items: center; gap: 4px; font-size: var(--text-label); line-height: 16px; padding: 2px 4px; }
 .compare-tools { margin-block: 16px 12px; }
 .compare-tools label:not(.queue-row) { margin: 0 0 0 8px; font-weight: 400; color: var(--muted); }
-.compare-tools select, .reader-tools select { width: auto; padding: 4px 8px; min-height: 36px; }
+.compare-tools select, .reader-tools select { width: auto; padding: 4px 32px 4px 12px; min-height: 36px; }
 .compare-tools button, .reader-tools .backdrop-select { margin-left: auto; }
 .line-diff {
- font: .93em/1.7 var(--mono); border: 1px solid var(--border); border-radius: 6px;
+ font: .93em/1.7 var(--mono); border: 1px solid var(--border); border-radius: 12px;
  overflow: hidden; font-variant-numeric: tabular-nums;
 }
 .diff-line {
@@ -63,7 +63,7 @@
 .image-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
 .reader-content figcaption { margin-bottom: 8px; color: var(--muted); }
 .image-stage {
- display: flex; height: max(320px, 52dvh); overflow: auto; border: 1px solid var(--border); border-radius: 6px;
+ display: flex; height: max(320px, 52dvh); overflow: auto; border: 1px solid var(--border); border-radius: 12px;
  background: #fafafa;
 }
 .image-stage img { margin: auto; max-width: 100%; max-height: 100%; height: auto; flex: none; object-fit: contain; }

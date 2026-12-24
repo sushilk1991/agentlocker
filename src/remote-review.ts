@@ -1,6 +1,7 @@
 import { verifyAction } from './action-records';
 import { consumeLink, linkPath, readLink, signLink, type Link } from './approval-links';
-import { approvalPage, describe, noticePage, type Detail } from './approval-page';
+import { approvalPage, decisionPage, noticePage, type Asker, type Detail } from './approval-page';
+import { describe } from './describe';
 import { decideApproval, dispatchAction } from './approvals';
 import { audit, auditDenial } from './audit';
 import { rate, ready } from './auth';
@@ -75,7 +76,8 @@ export async function handleApprovalLink(c: Context, request: Request): Promise<
   const link = await readLink(c.env,url.pathname.slice(linkPath.length)); signed = true;
   await ready(c);
   const hash = await sha(link.nonce);
-  const a = await one(c,`SELECT a.*,p.state,l.channel,l.revoked_at,l.expires_at<=${NOW} AS link_expired,g.name AS agent_name,t.label AS token_label
+  const a = await one(c,`SELECT a.*,p.state,l.channel,l.revoked_at,l.expires_at<=${NOW} AS link_expired,g.name AS agent_name,t.label AS token_label,
+   (SELECT COUNT(*) FROM agents o WHERE (o.created_at,o.id)<(g.created_at,g.id)) AS agent_order
    FROM approval_links l JOIN approvals p ON p.id=l.approval_id JOIN actions a ON a.id=p.action_id
    LEFT JOIN agents g ON g.id=a.agent_id LEFT JOIN agent_tokens t ON t.id=a.token_id
    WHERE l.nonce_hash=? AND l.approval_id=? AND l.expires_at=?`,hash,link.approval,link.expires);
@@ -87,10 +89,11 @@ export async function handleApprovalLink(c: Context, request: Request): Promise<
    return notice(posting?409:410,a.state);
   }
   assert(!a.revoked_at,'link_revoked',410); assert(!a.link_expired,'expired',410);
-  if (posting) return await decide(c,request,link,hash,target);
+  const asker = {id:a.agent_id as string,name:a.agent_name ?? 'Agent',task:a.token_label ?? '',order:a.agent_order as number};
+  if (posting) return await decide(c,request,link,hash,target,asker);
   const {input} = await verifyAction(c,a);
-  const page = {title:describe(a,input).title,agent:a.agent_name ?? 'Agent',task:a.token_label ?? '',details:await details(c,a,input),
-   expires:a.expires_at as number,digest:a.digest as string,
+  const page = {title:describe(a,input).title,asker,details:await details(c,a,input),
+   created:a.created_at as number,expires:a.expires_at as number,digest:a.digest as string,
    approve:linkPath+await signLink(c.env,{...link,action:'approve'}),deny:linkPath+await signLink(c.env,{...link,action:'deny'})};
   await audit(c,'approval.review',a.target,'allow','read',{actionId:a.id,approvalId:link.approval,metadata:{digest:a.digest,channel:a.channel}});
   return approvalPage(page);
@@ -105,16 +108,16 @@ export async function handleApprovalLink(c: Context, request: Request): Promise<
   return notice(failure.status,stale.includes(failure.code)?'invalidated':failure.code);
  }
 }
-async function decide(c: Context, request: Request, link: Link, hash: string, target: string) {
+async function decide(c: Context, request: Request, link: Link, hash: string, target: string, asker: Asker) {
  assert(link.action!=='review','method_not_allowed',405);
  assert(request.headers.get('content-type')?.split(';')[0]==='application/x-www-form-urlencoded','invalid_content_type');
  const form = new URLSearchParams(new TextDecoder().decode(await bounded(request.body,1024)));
  assert([...form.keys()].join()==='digest','invalid_input');
  try {
   const result = await decideApproval(c,link.approval,form.get('digest')!,link.action,'',undefined,consumeLink(c,link,hash));
-  if (result.status!=='ready') return noticePage(200,'Denied','The agent’s request was turned down. Nothing ran.');
+  if (result.status!=='ready') return decisionPage('deny',asker);
   dispatchAction(c,result.id);
-  return noticePage(200,'Approved','Agent Locker is running it now. Check the result in Activity.');
+  return decisionPage('approve',asker);
  } catch (error) {
   // A second tap or an old link lands here. Show what already happened.
   const state = await one(c,'SELECT state FROM approvals WHERE id=?',link.approval);

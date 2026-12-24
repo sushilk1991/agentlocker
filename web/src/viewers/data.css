@@ -13,7 +13,7 @@
 .data-toolbar > .button:first-child { margin-inline-start: -8px; }
 .csv-scroll, .json-tree {
  border: 1px solid var(--border);
- border-radius: 6px;
+ border-radius: 12px;
 }
 /* The table scrolls inside its frame to keep the header sticky. The JSON
    tree is bounded at 2,000 nodes and scrolls with the page, like Markdown. */

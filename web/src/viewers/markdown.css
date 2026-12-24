@@ -38,7 +38,7 @@
 .markdown-body h4 { margin-bottom: 0; }
 .markdown-body a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .markdown-body img { max-width: 100%; height: auto; }
-.markdown-body .load-image { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: var(--text-ui); text-align: start; border: 1px solid var(--border); border-radius: 6px; }
+.markdown-body .load-image { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: var(--text-ui); text-align: start; border: 1px solid var(--border); border-radius: 12px; }
 .markdown-body .load-image:hover { background: var(--wash); }
 .markdown-body hr { border-color: var(--border); }
 .markdown-body ul { list-style: disc; }
@@ -54,14 +54,14 @@
 .markdown-body :is(.hljs-keyword,.hljs-title,.hljs-attr,.hljs-selector-tag) { font-weight: 600; }
 .markdown-body :is(.hljs-string,.hljs-literal,.hljs-number,.hljs-regexp) { color: var(--warning); }
 .markdown-body :is(.hljs-comment,.hljs-meta) { color: var(--muted); font-style: italic; }
-.markdown-table { overflow: auto; border-radius: 6px; border: 1px solid var(--border); }
+.markdown-table { overflow: auto; border-radius: 12px; border: 1px solid var(--border); }
 .markdown-table table { width: 100%; font-size: var(--text-ui); line-height: 20px; text-align: start; }
 .markdown-table th { text-align: inherit; font-weight: 500; background: var(--background); }
 .markdown-table :is(th,td) { padding: 8px 12px; overflow-wrap: normal; }
 .markdown-table td { border-top: 1px solid var(--border); }
 .markdown-body .katex { font-size: 1.08em; }
 .markdown-body .katex-display { overflow-x: auto; overflow-y: hidden; padding: 8px 0; }
-.markdown-diagram { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-height: 104px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 12px; }
+.markdown-diagram { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-height: 104px; overflow: auto; border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
 .markdown-body .diagram-error { color: var(--muted); font-size: var(--text-ui); }
 @media print {
  :root:has(.markdown-body) { background: white; color-scheme: light; }

@@ -247,6 +247,18 @@ describe.each(browserMatrix)('React owner approvals at $width px in $theme with 
   expect(await page.evaluate(()=>(window as any).cspViolations)).toEqual([]);
   await page.unroute('**/owner/approvals/'+pending.approval_id+'/content');await signOutReact();
  });
+ it('never stamps a partly failed denial as approved',async()=>{
+  const agent=await setupAgent(f),pending=[];
+  for(const n of [1,2])pending.push(await submitProxy(agent.c,{secret:agent.secret.name,url:'https://api.example.com/stamp/'+n,method:'GET'},key()));
+  await loginReact();
+  for(const box of await page.locator('#approval-list label').filter({hasText:'proxy.request'}).getByRole('checkbox').all())await box.check();
+  await page.getByRole('button',{name:'Deny 2 selected',exact:true}).click();
+  const {digest}=(await f.db.prepare('SELECT digest FROM actions WHERE id=?').bind(pending[0].id).first<any>());
+  await f.runtime.dispatchFetch(origin+'/api/v1/owner/approvals/'+pending[0].approval_id+'/decision',{method:'POST',headers:{authorization:'Bearer '+f.env.OWNER_TOKEN,'content-type':'application/json','idempotency-key':key()},body:JSON.stringify({digest,decision:'deny',reason:'Decided on the phone'})});
+  await page.getByRole('alertdialog').getByRole('button',{name:'Confirm decision'}).click();
+  await ui(page.locator('.stamp')).toContainText('Denied');await ui(page.locator('.stamp')).toContainText('1 of 2 could not be decided');
+  await signOutReact();
+ });
  it('reports individual batch outcomes when another owner decides one reviewed member', async () => {
   const agent=await setupAgent(f),base='/mine/batch-'+key();
   const a=await submitWrite(agent.c,base+'-a',new Uint8Array([1]),'application/octet-stream',null,key());

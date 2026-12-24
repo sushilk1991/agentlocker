@@ -14,7 +14,7 @@
  flex: 1 1 264px;
  min-width: 0;
  border: 1px solid var(--border-strong);
- border-radius: 6px;
+ border-radius: 12px;
  padding-left: 10px;
  gap: 4px;
 }
@@ -34,7 +34,7 @@
  grid-template-columns: 92px minmax(0, 1fr);
  height: clamp(360px, 66dvh, 760px);
  border: 1px solid var(--border);
- border-radius: 8px;
+ border-radius: 16px;
  overflow: hidden;
  background: var(--background);
 }
@@ -57,7 +57,7 @@
  color: var(--muted);
  font-size: var(--text-label);
  padding: 8px 4px 4px;
- border-radius: 6px;
+ border-radius: 12px;
 }
 .pdf-thumbnails button:is(:hover,[aria-current]), .pdf-statuses button:is(:hover,[aria-current]) {
  color: var(--foreground);
@@ -82,7 +82,7 @@
  flex-shrink: 0;
  min-height: 32px;
  padding: 4px 8px;
- border-radius: 6px;
+ border-radius: 12px;
  border: 1px solid var(--border);
  color: var(--muted);
 }
@@ -138,3 +138,5 @@
 .pdf-page .textLayer mark { color: transparent; background: #f4bb3b88; }
 .pdf-page .textLayer ::selection { color: transparent; background: color-mix(in srgb, var(--accent) 40%, transparent); }
 .pdf-page .textLayer br::selection { background: transparent; }
+/* "Finding…" and "1 of 4" take the same room, so nothing beside them moves. */
+.pdf-find-count { min-width: 72px; }

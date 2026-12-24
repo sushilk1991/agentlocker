@@ -30,7 +30,7 @@ permission to install system packages.
 | `npm run build` | Vite and esbuild bundles, then a local Worker health check. |
 
 Set `AL_TEST_PORT_BASE` for isolated browser, client, MCP and smoke test ports in
-parallel checkouts. Reserve the base through base + 7. The Phase 1 gallery
+parallel checkouts. Reserve the base through base + 9. The Phase 1 gallery
 uses loopback port 8933. Run `npm run screenshots:search` separately.
 
 Tests use production SQL migrations and disposable credentials. They dispose
@@ -63,6 +63,18 @@ Open `http://localhost:8787`. Read `OWNER_TOKEN` from `.dev.vars` in your local
 editor and enter it in the sign-in form. Confirm setup, create a disabled agent,
 add a narrow folder grant, issue a task token, and enable it. Use this exact
 origin; `127.0.0.1` is a different origin. Stop Wrangler with Ctrl-C when done.
+
+### Test from a phone
+
+A phone needs HTTPS, and the locker accepts only its own exact origin. Put a private
+HTTPS proxy in front, such as Tailscale Serve. It must keep the original `Host`.
+
+1. Run `npm run setup:local`. Before the first start, set `PUBLIC_ORIGIN` in
+   `.dev.vars` to `https://<your-machine>.<your-tailnet>.ts.net:8450`.
+2. Run `tailscale serve --bg --https=8450 https+insecure://127.0.0.1:8787`.
+3. Run `npm run dev -- --ip 127.0.0.1 --local-protocol https`.
+4. Open that origin on any device in your tailnet. `localhost` no longer works.
+5. Afterwards run `tailscale serve --https=8450 off`. It removes only this port.
 
 For an isolated smoke check, run `npm run web:build` followed by
 `npm run test:smoke -- --local`. This starts a temporary Miniflare locker on
@@ -151,6 +163,10 @@ Run `npm run screenshots:phase1-viewers` to regenerate the
 [Files gallery](screenshots/phase1-viewers/) with local fixtures. It captures
 Markdown, PDF, CSV, JSON and version comparison at 1280 and 390 pixels in
 both themes.
+
+Run `npm run screenshots:showcase -- <folder>` to capture every main screen and
+the phone approval page with sample agents, at 1440 and 390 pixels in both
+themes. Without a folder it writes to the ignored `test-results/showcase`.
 
 Browser tests build production assets once before using real Miniflare static
 assets, D1, and R2. All owner screens run at 1280 and 390 pixels. Checks cover complete approval

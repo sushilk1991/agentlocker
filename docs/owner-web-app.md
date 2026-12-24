@@ -4,12 +4,38 @@ The React workspace opens at `/` or any sidebar route. It includes sign-in,
 first-run setup, approvals, agents, grants, files, keys, audit, policy, and settings.
 Each route loads when opened. The old management app has been removed.
 
-Use the sidebar on desktop. On a phone, Open navigation shows the same screens.
+Use the sidebar on desktop. On a phone, use the tab bar at the bottom. Open
+navigation shows the same screens, the theme and Sign out.
 Choosing a screen closes the menu. Escape closes it and returns focus to the
 menu button. Keyboard users can use Skip to content to reach the main screen.
 The active screen appears in the navigation and at the top of the page.
-Files opens first. Choose **Needs you** to review waiting requests.
 Refresh requests the latest activity. Failed refreshes show a stale-data warning.
+
+## Home
+
+Home opens first. It says **Protected** when nothing is waiting, names the agent
+that is knocking when something is, and says **Paused** in maintenance mode.
+
+- **Request card.** Home loads the complete review of the oldest waiting request
+  and checks every hash. Loading it adds the usual review entries to the audit log.
+  **Deny** acts at once. **Hold to approve** needs a press of 0.7 seconds, with a
+  pointer, Space or Enter. A shorter press does nothing. A screen reader's click
+  opens a confirmation instead. Approval stays off until the review is verified.
+  Use **Open the full review** for scope, notes, long content and batches.
+- **Passes.** Each agent has a pass with its own colour and key shape. They come
+  from the order it joined and its ID, and appear on the phone page too. They help
+  you recognise an agent. They prove nothing. A pass loses its colour when the
+  agent is off.
+- **Last hour** marks each agent's actions in two-minute steps, from the latest
+  100 activity events. **Lately** shows the newest seven rows of Activity.
+
+**Connect an agent** makes a pass in one form. Choose Claude Code, Codex, Cursor or
+another agent, name the task, and choose one folder, read or edit, and 1, 7 or 30 days.
+It creates the agent, saves the folder grant, issues the token, and only then enables
+the agent. The next step shows the token once, with the config to paste. The config
+names a variable and never holds the token. The sheet confirms when the agent makes
+its first request. If a step fails, the agent stays off. Use **Create agent** on
+Agents for several folders, keys or other expiries.
 
 Press **⌘K**, **Ctrl+K** or **/** to open search. The empty palette shows
 recent files. Search by name or content, choose an author, type or change, or

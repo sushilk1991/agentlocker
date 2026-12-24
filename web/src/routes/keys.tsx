@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { KeyRound } from 'lucide-react';
@@ -8,6 +8,7 @@ import { useSession } from '../lib/session';
 import { visibleText } from '../lib/review';
 import { stamp, useOwnerTask } from '../lib/management';
 import { Button } from '../components/ui/button';
+import { Pins } from '../components/pass';
 import { Badge } from '../components/ui/badge';
 import { Skeleton } from '../components/ui/skeleton';
 import { ConfirmDialog } from '../components/ui/confirm-dialog';
@@ -23,6 +24,8 @@ export default function Keys() {
  function edit(secret?: EditorTarget) {
   formRef.current?.reset(); setTarget(secret ? {...secret} : undefined); setScheme(secret?.scheme ?? 'bearer'); setEditor(value => value + 1); setConflict(false);
  }
+ // The editor sits below the plates on a phone. Bring it into view for an edit.
+ useEffect(() => {if (editor && target) formRef.current?.scrollIntoView({block: 'nearest'});}, [editor, target]);
  async function save(event: FormEvent<HTMLFormElement>) {
   event.preventDefault(); if (task.busy || conflict) return;
   const form = event.currentTarget, fields = new FormData(form), value = form.elements.namedItem('value') as HTMLInputElement;
@@ -49,6 +52,23 @@ export default function Keys() {
  }
  return <>
   <p className="page-description">Save provider keys here. Agents use them through the proxy. Every outbound request needs your approval.</p>
+  <div className="key-columns"><div>
+  <p id="notice" role="status" className={task.error ? 'warning' : 'management-notice'}>{task.error || task.message}</p>
+  {list.isPending && <Skeleton />}{list.error && <p role="alert" className="warning">{visibleText(list.error.message)} <Button variant="outline" onClick={() => void list.refetch()}>Reload keys</Button></p>}
+  {list.data?.pages[0].secrets.length === 0 && <section className="panel empty"><KeyRound size={28} /><h2>No keys yet</h2><p>Create a secret, then grant an agent use through the proxy.</p></section>}
+  <div id="secret-list" className="management-list">{list.data?.pages.flatMap(page => page.secrets).map(secret => <article className={'plate' + (secret.enabled ? '' : ' is-off')} key={secret.id}>
+   <div className="review-heading"><h3>{visibleText(secret.name)}</h3><Badge variant={secret.enabled ? 'default' : 'secondary'}>{secret.enabled ? 'Enabled' : 'Disabled'}</Badge></div>
+   <Pins on={secret.enabled} />
+   <p>{secret.enabled ? 'Enabled' : 'Disabled'} · version {secret.version} · value version {secret.value_version}</p>
+   <p>Injection: {visibleText(secret.injection_header)}: {secret.scheme === 'bearer' ? 'Bearer ' : ''}[saved value]</p><p>Exact hosts: {visibleText(secret.hosts.join(', '))}</p>
+   <p className="hint">Created {stamp(secret.created_at)} · updated {stamp(secret.updated_at)}</p><h4>Granted agents</h4>
+   {!secret.agents.length && <p>No agents have a grant. Add named-secret use in Agents.</p>}
+   {secret.agents.map(agent => <p key={agent.id}>{visibleText(agent.name)} · {agent.status} · {agent.expires_at && agent.expires_at <= Date.now() ? 'grant expired' : agent.expires_at ? 'grant expires ' + stamp(agent.expires_at) : 'no grant expiry'} · {secret.enabled ? 'proxy use only' : 'secret disabled'}</p>)}
+   <div className="actions"><Button variant="outline" disabled={task.busy} onClick={() => edit(secret)}>Edit secret</Button><Button asChild variant="outline"><Link to={'/audit?' + new URLSearchParams({secret: secret.name, include_routine: 'true'})}>Use history</Link></Button>
+    {secret.enabled && <Button variant="destructive" disabled={task.busy} onClick={() => setConfirm({...secret})}>Disable secret</Button>}</div>
+  </article>)}</div>
+  {list.hasNextPage && <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>More keys</Button>}
+  </div>
   <form key={editor} ref={formRef} id="secret-form" className="panel" onSubmit={save}>
    <h2>{target ? 'Edit ' + visibleText(target.name) : 'Create a secret'}</h2>
    <p id="secret-version" className="hint">{target ? `Editing version ${target.version} · value version ${target.value_version}. Saved values stay hidden. Leave the replacement empty to keep the current key.` : 'A new secret has no agent grants.'}</p>
@@ -61,20 +81,7 @@ export default function Keys() {
    {conflict && <p className="warning">This version has changed. Reload the secret before saving again. Your policy edits stay here until reload.</p>}
    <div className="actions"><Button disabled={task.busy || conflict}>{target ? 'Save secret changes' : 'Create secret'}</Button>{target && <><Button variant="outline" type="button" disabled={task.busy} onClick={() => void task.run(reload)}>Reload secret</Button><Button variant="ghost" type="button" disabled={task.busy} onClick={() => edit()}>Create a new secret</Button></>}</div>
   </form>
-  <p id="notice" role="status" className={task.error ? 'warning' : 'management-notice'}>{task.error || task.message}</p>
-  {list.isPending && <Skeleton />}{list.error && <p role="alert" className="warning">{visibleText(list.error.message)} <Button variant="outline" onClick={() => void list.refetch()}>Reload keys</Button></p>}
-  {list.data?.pages[0].secrets.length === 0 && <section className="panel empty"><KeyRound size={28} /><h2>No keys yet</h2><p>Create a secret, then grant an agent use through the proxy.</p></section>}
-  <div id="secret-list" className="management-list">{list.data?.pages.flatMap(page => page.secrets).map(secret => <article className="panel" key={secret.id}>
-   <div className="review-heading"><h3>{visibleText(secret.name)}</h3><Badge variant={secret.enabled ? 'default' : 'secondary'}>{secret.enabled ? 'Enabled' : 'Disabled'}</Badge></div>
-   <p>{secret.enabled ? 'Enabled' : 'Disabled'} · version {secret.version} · value version {secret.value_version}</p>
-   <p>Injection: {visibleText(secret.injection_header)}: {secret.scheme === 'bearer' ? 'Bearer ' : ''}[saved value]</p><p>Exact hosts: {visibleText(secret.hosts.join(', '))}</p>
-   <p className="hint">Created {stamp(secret.created_at)} · updated {stamp(secret.updated_at)}</p><h4>Granted agents</h4>
-   {!secret.agents.length && <p>No agents have a grant. Add named-secret use in Agents.</p>}
-   {secret.agents.map(agent => <p key={agent.id}>{visibleText(agent.name)} · {agent.status} · {agent.expires_at && agent.expires_at <= Date.now() ? 'grant expired' : agent.expires_at ? 'grant expires ' + stamp(agent.expires_at) : 'no grant expiry'} · {secret.enabled ? 'proxy use only' : 'secret disabled'}</p>)}
-   <div className="actions"><Button variant="outline" disabled={task.busy} onClick={() => edit(secret)}>Edit secret</Button><Button asChild variant="outline"><Link to={'/audit?' + new URLSearchParams({secret: secret.name, include_routine: 'true'})}>Use history</Link></Button>
-    {secret.enabled && <Button variant="destructive" disabled={task.busy} onClick={() => setConfirm({...secret})}>Disable secret</Button>}</div>
-  </article>)}</div>
-  {list.hasNextPage && <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>More keys</Button>}
+  </div>
   {confirm && <ConfirmDialog description={`Disable ${visibleText(confirm.name)} at version ${confirm.version}? Waiting requests will be invalidated.`} onCancel={() => setConfirm(undefined)} onConfirm={() => {
    const secret = confirm; setConfirm(undefined); void task.run(async () => {const saved = await api.disableKey(secret.id, secret.version); if (!api.active) return; if (target?.id === secret.id) edit(saved); await client.invalidateQueries({queryKey: ['keys']}); void client.invalidateQueries({queryKey: ['grant-keys']}); return 'Secret disabled. Waiting requests were invalidated.';});
   }} />}

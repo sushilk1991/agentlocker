@@ -2,25 +2,15 @@ import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, parse, resolve } from 'node:path';
 import { AgentLockerError } from '@agentlocker/sdk';
+import { clientEntry, clients, server, type ClientName } from './client-config.js';
 import { safeJson } from './io.js';
 
-export const clients = ['claude', 'codex', 'cursor', 'generic'] as const;
-export type ClientName = typeof clients[number];
-const server = 'agentlocker';
+export { clients, type ClientName };
 const fail = (message: string): never => { throw new AgentLockerError('invalid_arguments', 0, message); };
 
 export interface ClientConfig { file?: string; format: 'json' | 'toml'; variable: string; entry?: object; text: string }
-/** The smallest entry each client accepts. It names a variable and never holds a token. */
 export function clientConfig(client: ClientName, origin: string, home: string, codexHome = join(home, '.codex')): ClientConfig {
- const url = origin + '/mcp';
- // Cursor before 3.37 does not pass variables ending in _TOKEN to MCP servers.
- const variable = client === 'cursor' ? 'AGENTLOCKER_AUTH' : 'AGENTLOCKER_TOKEN';
- if (client === 'codex') return { file: join(codexHome, 'config.toml'), format: 'toml', variable,
-  text: `[mcp_servers.${server}]\nurl = ${JSON.stringify(url)}\nbearer_token_env_var = "${variable}"\n` };
- const headers = { Authorization: `Bearer \${${client === 'cursor' ? 'env:' : ''}${variable}}` };
- const entry = client === 'cursor' ? { url, headers } : { type: 'http', url, headers };
- return { file: client === 'claude' ? '.mcp.json' : client === 'cursor' ? join('.cursor', 'mcp.json') : undefined, format: 'json', variable, entry,
-  text: JSON.stringify({ mcpServers: { [server]: entry } }, null, 2) + '\n' };
+ return { ...clientEntry(client, origin), file: client === 'codex' ? join(codexHome, 'config.toml') : client === 'claude' ? '.mcp.json' : client === 'cursor' ? join('.cursor', 'mcp.json') : undefined };
 }
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);

@@ -1,5 +1,8 @@
-import { Download, Check, X, ShieldAlert } from 'lucide-react';
+import { Download, Check, Fingerprint, X, ShieldAlert } from 'lucide-react';
+import { describe } from '../../../src/describe';
 import { ByteReview } from './byte-review';
+import { Chip, useAgentOrder } from './pass';
+import { RequestSummary } from './request-card';
 import { Button } from './ui/button';
 import { Skeleton } from './ui/skeleton';
 import { Badge } from './ui/badge';
@@ -9,14 +12,16 @@ export function ApprovalReview({review, error, status, busy, changedHost, onDeci
  review?: LoadedReview; error?: Error | null; status?: ActionState; busy: boolean; changedHost: boolean;
  onDecide: (decision: 'approve' | 'deny') => void; onRevoke: () => void;
 }) {
+ const orderOf = useAgentOrder();
  if (!review) return <article className="panel">{error ? <p role="alert" className="warning">{visibleText(error.message)}</p> : <><p>Loading complete review. Approval stays disabled until every byte is verified.</p><Skeleton /></>}</article>;
  const {data, content, verified, diff} = review, input = data.input;
  const reading = data.operation === 'file.read';
  const active = status === 'pending' && data.expires_at > Date.now();
  const reason = data.operation === 'proxy.request' ? 'Every outbound request needs approval.' : 'An owner rule requires review.';
  const state = status === 'pending' && !active ? 'expired' : status;
- return <article className="panel review-card"><div className="review-heading"><div><p className="eyebrow">COMPLETE REVIEW</p><h3>{visibleText(data.agent.name)} · {visibleText(data.operation)}</h3></div><Badge>{state}</Badge></div>
+ return <article className="panel review-card"><div className="review-heading"><Chip order={orderOf(data.digest_context.agent_id)} className="chip-large"><Fingerprint /></Chip><div><h3>{describe(data, input).title}</h3><p>{visibleText(data.agent.name)} · {visibleText(data.operation)}</p></div><Badge>{state}</Badge></div>
   <p>Task: {visibleText(data.token.label)} · created {new Date(data.created_at).toLocaleString()} · expires {new Date(data.expires_at).toLocaleString()}</p><p>{reason}</p>
+  {input.request && <RequestSummary review={review} />}
   {diff && <section aria-label="Changes" className="review-changes">
    <h4><bdi>{visibleText(input.path!)}</bdi></h4>
    {diff.unchanged ? <p>File contents are identical.</p> : <>

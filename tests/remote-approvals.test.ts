@@ -8,6 +8,7 @@ import { submitDelete, submitWrite } from '../src/file-actions';
 import { deliverApproval, readNotifications, removeChannel, saveChannel, testChannel } from '../src/notifications';
 import { submitProxy } from '../src/proxy';
 import { bytes, open, sha, visibleText } from '../src/security';
+import { glazeFor, keyCut } from '../src/pass';
 import { reveal } from '../web/src/lib/review-diff';
 import { askEverywhere, database } from './helpers';
 import { CANARY, key, requestFor, setupAgent, writeFile } from './approval-helpers';
@@ -210,6 +211,14 @@ describe('opening a link', () => {
   expect(html).toContain('<title>Agent Locker</title>'); expect(html).not.toMatch(/<script|<img|<link|http-equiv|og:/i);
   for (const text of ['POST https://api.example.com/v1/send?a=1&amp;b=2','content-type: text/plain','hello',agent.a.name,'approval-task',agent.secret!.name]) expect(html).toContain(text);
   expect(html.includes(CANARY)).toBe(false);
+ });
+ it('draws the agent’s own pass, and none of it once the link is closed', async () => {
+  const action = await ask('proxy'), url = await linkFor(action), html = await (await call(url)).text(), {deny} = buttons(html);
+  // The same order as the owner's agent list.
+  const order = (await f.db.prepare('SELECT id FROM agents ORDER BY created_at,id').all<{id: string}>()).results.findIndex(item => item.id === agent.a.id);
+  for (const page of [html, await (await post(deny.url, deny.digest)).text()]) {expect(page).toContain(keyCut(agent.a.id)); expect(page).toContain(agent.a.name); expect(page).not.toMatch(/ style=/);}
+  expect(html).toContain(`--glaze:${glazeFor(order).base};`);
+  for (const closed of [await call(url), await post(deny.url, deny.digest)]) {const page = await closed.text(); expect(page).not.toContain(agent.a.name); expect(page).not.toContain(keyCut(agent.a.id));}
  });
  it('escapes markup and exposes hidden characters in agent text', async () => {
   const body = '</pre><script>alert(1)</script>\u202e"\'', headers = {'x-note': '"><b>x</b>'};

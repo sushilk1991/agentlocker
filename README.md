@@ -82,8 +82,9 @@ the narrowest permissions the service supports.
 
 ## Connect an agent
 
-Create a disabled agent in the owner app. Give it a narrow folder grant, such as
-`/notes/`. Issue an expiring task token. Review the grants, then enable the agent.
+Choose **Connect an agent** on Home. Pick the client, a narrow folder such as
+`/notes/`, and how long the pass lasts. The sheet makes the agent, shows its token
+once, and gives you the config. For several folders or keys, use **Create agent**.
 Save its token in the agent runtime's private credential settings. Never give
 an agent your owner token, encryption key, or Cloudflare credentials.
 

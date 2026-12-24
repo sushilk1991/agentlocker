@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { Users, Plus, Copy, KeyRound, Bot, CheckCircle2, CircleOff, Power, FileText, Folder, Ban, ArrowLeft, ChevronRight, Settings2 } from 'lucide-react';
+import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
+import { Plus, Copy, KeyRound, CheckCircle2, CircleOff, Power, FileText, Folder, Ban, ArrowLeft, ChevronRight, Plug, Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { Agent } from '../lib/api';
+import type { Agent, Overview } from '../lib/api';
 import { useSession } from '../lib/session';
 import { visibleText } from '../lib/review';
 import { Button } from '../components/ui/button';
@@ -14,17 +14,20 @@ import { ConfirmDialog } from '../components/ui/confirm-dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { GrantEditor } from '../components/grant-editor';
 import { Share } from '../components/share';
-import { ActivityFeed, ago, useActivityRefresh } from '../components/activity-feed';
+import { ActivityFeed, useActivityRefresh } from '../components/activity-feed';
+import { AgentPass, Chip } from '../components/pass';
+import { ConnectSheet } from '../components/connect-sheet';
 import { disableAgent } from '../lib/disable-agent';
-import { stamp } from '../lib/management';
+import { ago, stamp } from '../lib/management';
 
 export default function Agents() {
  const {id} = useParams(), [params, setParams] = useSearchParams();
  const {api} = useSession(), client = useQueryClient();
  const list = useQuery({queryKey: ['agents'], queryFn: ({signal}) => api.agents(signal)});
  const [selected, setSelected] = useState<string>();
- const creating = params.get('connect')==='1';
- const setCreating = (open:boolean) => setParams(open ? {connect:'1'} : {},{replace:!open});
+ const {overview} = useOutletContext<{overview?: Overview}>();
+ const [creating, setCreating] = useState(false);
+ const connect = (open: boolean) => setParams(open ? {connect: '1'} : {}, {replace: !open});
  const [busy, setBusy] = useState(false), [error, setError] = useState('');
  async function create(event: FormEvent<HTMLFormElement>) {
   event.preventDefault(); if (busy) return;
@@ -45,27 +48,28 @@ export default function Agents() {
    {list.isPending && <Skeleton />}
    {list.error && <p role="alert" className="warning">{visibleText(list.error.message)} <Button variant="outline" onClick={() => void list.refetch()}>Reload agents</Button></p>}
    {list.data && !active && <p role="alert">This agent could not be found.</p>}
-   {active && <div className="agent-columns">
-    <aside aria-label="All agents" className="agent-picker">{list.data!.agents.map(item =>
+   {active && <div className="agent-columns"><div>
+    <AgentPass agent={active} order={list.data!.agents.indexOf(active)} name={visibleText(active.name)} />
+    <aside aria-label="All agents" className="agent-picker">{list.data!.agents.map((item, order) =>
      <Link key={item.id} to={'/agents/' + item.id} aria-current={item.id === active.id ? 'page' : undefined}>
-      <Bot size={16} /><span><strong><bdi>{visibleText(item.name)}</bdi></strong><span>{item.last_seen ? 'Last seen ' + ago(item.last_seen) : 'No requests yet'}</span></span>
+      <Chip order={item.status === 'enabled' ? order : -1} /><span><strong><bdi>{visibleText(item.name)}</bdi></strong><span>{item.last_seen ? 'Last seen ' + ago(item.last_seen) : 'No requests yet'}</span></span>
       <span className="agent-state">{item.status === 'enabled' ? <CheckCircle2 size={16} /> : <CircleOff size={16} />}{item.status}</span>
-     </Link>)}</aside>
+     </Link>)}</aside></div>
     <AgentProfile key={active.id} agent={active} />
    </div>}
   </>;
  }
  return <>
-  <div className="queue-heading agents-heading"><p>Give each agent its own login. New agents start disabled with no access.</p><Button onClick={() => {setError(''); setCreating(true);}}><Plus size={16} />Create agent</Button></div>
+  <div className="queue-heading agents-heading"><p>Every agent carries its own pass. Bare clay means it is off and can open nothing.</p>
+   <div className="actions"><Button variant="outline" onClick={() => {setError(''); setCreating(true);}}><Plus size={16} />Create agent</Button><Button data-primary onClick={() => connect(true)}><Plug size={16} />Connect agent</Button></div></div>
   {list.isPending && <Skeleton />}
   {list.error && <p role="alert" className="warning">{visibleText(list.error.message)} <Button variant="outline" onClick={() => void list.refetch()}>Reload agents</Button></p>}
-  {list.data?.agents.length === 0 && <section className="panel empty"><span className="empty-icon"><Users size={30} /></span><h2>No agents yet</h2><p>Create an agent, add narrow grants, and issue a short task token.</p></section>}
-  {!!list.data?.agents.length && <section className="panel table-panel agents-table"><Table><TableHeader><TableRow><TableHead>Agent</TableHead><TableHead>Status</TableHead><TableHead>Task tokens</TableHead><TableHead>Access</TableHead></TableRow></TableHeader><TableBody>{list.data.agents.map(item => <TableRow key={item.id}>
-   <TableCell><Link to={'/agents/' + item.id} className="text-link"><strong><bdi>{visibleText(item.name)}</bdi></strong></Link><p>{visibleText(item.description || 'No description')}</p><small>Agent ID: {item.id}</small></TableCell>
-   <TableCell><span className="mobile-cell-label">Status</span><Badge variant={item.status === 'enabled' ? 'default' : item.status === 'revoked' ? 'destructive' : 'secondary'}>{item.status}</Badge></TableCell>
-   <TableCell><span className="mobile-cell-label">Task tokens</span>{item.tokens.filter(token => !token.revoked_at && token.expires_at > Date.now()).length} active</TableCell>
-   <TableCell><Button variant="outline" onClick={() => setSelected(item.id)}>Manage {visibleText(item.name)}</Button></TableCell>
-  </TableRow>)}</TableBody></Table></section>}
+  {list.data && <div className="pass-row agents-grid">{list.data.agents.map((item, order) => <AgentPass key={item.id} agent={item} order={order}
+    name={<Link className="pass-link" to={'/agents/' + item.id}><bdi>{visibleText(item.name)}</bdi></Link>}>
+    <Button variant="outline" className="pass-manage" onClick={() => setSelected(item.id)}>Manage <span className="sr-only">{visibleText(item.name)}</span></Button></AgentPass>)}
+   {!list.data.agents.length && <button className="pass-blank" onClick={() => connect(true)}><Plus /><span>No agents yet<small>Connect one and cut its first key</small></span></button>}
+  </div>}
+  {params.get('connect') === '1' && list.data && <ConnectSheet names={list.data.agents.map(item => item.name)} pending={overview?.pending_count ?? 0} close={() => connect(false)} />}
   {creating && <Dialog open onOpenChange={open => {if (!busy) setCreating(open);}}><DialogContent busy={busy}><DialogTitle>Create agent</DialogTitle><DialogDescription>Start with no access. Add grants and a task token, then review before enabling.</DialogDescription><form onSubmit={create}>
    <label htmlFor="agent-name">Agent name</label><input id="agent-name" name="name" required maxLength={100} autoComplete="off" />
    <label htmlFor="agent-description">Description (optional)</label><input id="agent-description" name="description" maxLength={1000} />

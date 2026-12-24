@@ -4,6 +4,13 @@ import { useSession } from './session';
 import { visibleText } from './review';
 
 export const stamp = (value: number | null) => value ? new Date(value).toLocaleString() : 'None';
+export function ago(timestamp: number) {
+ const minutes = Math.floor((Date.now() - timestamp) / 60000);
+ if (minutes < 1) return 'just now';
+ if (minutes < 60) return minutes + 'm ago';
+ if (minutes < 1440) return Math.floor(minutes / 60) + 'h ago';
+ return Math.floor(minutes / 1440) + 'd ago';
+}
 export const author = (file: {author_kind: string | null; agent_id: string | null; token_id: string | null}) => file.author_kind === 'owner' ? 'Owner' : `Agent ${file.agent_id ?? 'unknown'} · token ${file.token_id ?? 'unknown'}`;
 export function saveDownload(blob: Blob, name: string) {
  // Keep downloads, including uploaded HTML, as byte-for-byte attachments.

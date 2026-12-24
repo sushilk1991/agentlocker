@@ -1,6 +1,6 @@
 import { actionInput } from './action-input';
 import { newLink, revokeLinks } from './approval-links';
-import { describe } from './approval-page';
+import { describe } from './describe';
 import { audit, auditStatement } from './audit';
 import { rate, requireOwner } from './auth';
 import { idempotencyKey } from './file-actions';

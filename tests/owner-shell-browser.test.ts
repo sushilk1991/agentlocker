@@ -77,7 +77,7 @@ describe.each(browserMatrix)('Owner shell and screenshot gallery at $width px in
   await approve.click(); await ui(page.getByRole('alertdialog')).toBeVisible(); await shot('decision-confirmation');
   await page.getByRole('alertdialog').getByRole('button', {name: 'Cancel', exact: true}).click(); await ui(approve).toBeFocused();
   await nav('Agents'); await ui(page.getByRole('button', {name: 'Manage Coding assistant', exact: true})).toBeInViewport();
-  expect(await page.locator('.agents-table .table-container').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await page.locator('.agents-grid').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await shot('agents');
   await page.getByRole('button', {name: 'Manage Coding assistant', exact: true}).click(); await ui(page.locator('#grant-editor')).toContainText('/work/'); await shot('agent-grants');
   await page.keyboard.press('Escape');

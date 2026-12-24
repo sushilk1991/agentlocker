@@ -218,6 +218,7 @@ it('retains a draft and its original revision across browser history and workspa
  await button('Sign out').click();
  await page.getByLabel('Owner token', {exact: true}).fill(f.env.OWNER_TOKEN);
  await button('Sign in').click();
+ await page.getByRole('link', {name: 'Files', exact: true}).click();
  await open(paths.markdown);
  await ui(source).toHaveCount(0);
  await button('Edit').click();

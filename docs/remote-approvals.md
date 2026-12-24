@@ -27,8 +27,13 @@ this and the link. It does not see file contents or request bodies.
 
 ## Decide from a phone
 
-1. Open the link. You see the agent, the exact request, its content and its deadline.
-2. Tap **Approve** or **Deny**.
+1. Open the link. You see the agent's pass, the exact request, its content and
+   the time left.
+2. Tap **Approve** or **Deny**. The next page confirms which one was recorded.
+
+The page has no script and loads nothing else. The countdown and the animations are
+CSS. They are off when the phone asks for reduced motion. A used, expired or wrong
+link shows no agent name and no request details.
 
 Opening the link decides nothing and runs nothing. Link previews and scanners are
 safe. Each view adds one audit entry and counts toward a rate limit.

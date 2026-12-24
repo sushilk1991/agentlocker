@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit && tsc -p packages/sdk/tsconfig.json --noEmit && tsc -p web/tsconfig.json",
     "test": "vitest run",
     "test:mcp": "node --import tsx scripts/test-mcp.ts",
-    "test:browser": "vitest run tests/owner-browser.test.ts tests/owner-management-browser.test.ts tests/owner-shell-browser.test.ts tests/viewers-browser.test.ts tests/remote-approvals-browser.test.ts",
+    "test:browser": "vitest run tests/home-browser.test.ts tests/owner-browser.test.ts tests/owner-management-browser.test.ts tests/owner-shell-browser.test.ts tests/viewers-browser.test.ts tests/remote-approvals-browser.test.ts",
     "test:smoke": "node --import tsx scripts/smoke.ts",
     "db:local": "wrangler d1 migrations apply DB --local",
     "db:remote": "wrangler d1 migrations apply DB --remote",
@@ -26,6 +26,7 @@
     "sdk:build": "tsc -p packages/sdk/tsconfig.json",
     "clients:build": "npm run sdk:build && npm run build --workspace packages/cli",
     "test:clients": "vitest run tests/sdk.test.ts tests/cli.test.ts tests/clients-integration.test.ts",
+    "screenshots:showcase": "npm run web:build && node --import tsx scripts/screenshots-showcase.ts",
     "screenshots:search": "npm run web:build && node --import tsx scripts/screenshots-search.ts",
     "screenshots": "npm run web:build && node --import tsx scripts/screenshots.ts",
     "web:build": "vite build",
@@ -33,6 +34,7 @@
     "screenshots:phase1-viewers": "npm run web:build && node --import tsx scripts/screenshots-phase1-viewers.ts"
   },
   "dependencies": {
+    "@fontsource-variable/anybody": "5.3.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@radix-ui/react-alert-dialog": "1.2.1",
     "@radix-ui/react-dialog": "1.3.1",
