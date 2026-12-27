@@ -354,3 +354,21 @@
 - Review now checks that a new path has no current revision. Owners can approve the first version on Home or by phone link.
 - Retrying a save, undo or restore uses a fresh key after `invalidated`, `failed`, `denied` or `expired`. Unknown and unfinished actions keep their key.
 - All three regression tests failed before the fixes and passed afterward. Typecheck, build, diff checks, all five MCP groups and all 16 local smoke checks passed. Headless Chromium verified both approval paths and read back the saved bytes. The phone check used a 390 px viewport and a simulated webhook. No physical device or live delivery was tested.
+
+## Fewer D1 round trips and faster tests (28 Dec 2026)
+
+- Most of a request's time was D1 calls made one after another. Reads that always go together now travel in one batch, and rows already held are not read again. Every permission, credential, version and integrity check is still made at the same points.
+- Migration 0008 (schema 8) keeps the stored-byte total in `storage_usage`. Before it, every upload and every five-second poll of the web app summed the whole file history. It also drops an index that duplicated the unique path.
+- Fixed: the first write of a new file read the whole search index. FTS5 treats a NULL bound as no bound.
+- Fixed: rate-limit rows were never deleted. The minute sweep now removes expired ones.
+- `?wait=` makes one small read per check and audits the first and last read, not every check in between. It still checks access again before it answers.
+- Listing a folder reads that folder, not every file. The minute sweep opens only requests that expired, lost authority or are ready to run.
+- Removed unused helpers: `folderAllowed`, `requireFolder`, `requiresReview`, `invalidate`, `fileAction`, `storageUsage` and a second copy of the invalidation statements.
+- Measured with 10,000 files and a simulated 20 ms per D1 call, before and after: agent write 527 to 397 ms and 30,077 to 74 rows read; agent read 327 to 209 ms; folder list 303 to 209 ms and 10,127 to 231 rows; search 350 to 207 ms; opening an approval 473 to 177 ms; approve to executed 780 to 443 ms; web app poll 170 to 93 ms and 10,217 to 211 rows; sweep with 20 waiting requests 1,599 to 89 ms. These are local numbers, not Cloudflare ones.
+- Tests: the web build runs only when a test needs it, browser tests share one browser per file and use reduced motion, and Wrangler loads once per run. No test was removed or skipped. One viewer test only passed in December and is fixed.
+- `tests/round-trips.test.ts` holds call budgets and covers the storage total, folder edges, rate limits, waiting and the sweep.
+- README said the app opens in Files. It opens on Home. The introduction is shorter.
+- An independent Codex review found no blocker or high issue.
+- Test time, same machine, before and after: one unit test file 4.8 to 0.6 seconds; the 173 browser tests in three parallel groups 346 to 173 seconds.
+- Checks on the final source: `npm run typecheck`, `npm run build` and `git diff --check` passed. Every test passed: **676/676 in 39 files**, of which 173 in 6 files run in a real browser. `npm run test:mcp` passed **5/5 groups**. `npm run test:smoke -- --local` passed **16/16**. The suite ran as eight groups of files in separate copies, not as one `npm test`.
+- Open: a search for a very common word still reads about ten rows for each match, because every match is permission-checked before ranking. One unreadable R2 object still blocks the unpathed backfill queue. The viewer test "saves the exact Markdown draft" failed once beside other tests, then passed six repeats; the cause is unknown. No push or deployment.

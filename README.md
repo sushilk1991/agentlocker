@@ -11,23 +11,19 @@ for folders that need review. Existing lockers keep review enabled at the root.
 Each owner runs a separate Cloudflare Worker with D1 and a private R2 bucket.
 There is no shared service or inbox. The code and docs use the [MIT license](LICENSE).
 
-This is a work in progress. The file API, approvals, encrypted secrets proxy,
-owner web app, remote MCP server, SDK, and CLI have local tests. The app includes
-file history and restore, secret management, policy, settings, and approval review.
-The workspace opens in [Files](docs/owner-web-app.md#files). Read and edit
-Markdown, search a PDF, inspect a table or compare two versions. See the
-[reader screenshots](docs/screenshots/phase1-viewers/). Use Share to manage
-access and Activity to review requests and inspect the audit trail. Open an
-agent to see its access, files and recent activity, or disable it immediately.
+The app opens on [Home](docs/owner-web-app.md#home), which shows what is waiting
+for you and what each agent did in the last hour. In
+[Files](docs/owner-web-app.md#files) you can edit Markdown, search a PDF, sort a
+table or compare two versions ([screenshots](docs/screenshots/phase1-viewers/)).
+Open an agent to see its access and recent activity, or turn it off.
 Press **⌘K** or **Ctrl+K** to [search files](docs/file-api.md#search) by path,
-text, author or date. After upgrading, [backfill the search index](docs/operations.md#search-backfill)
-to make existing file contents searchable.
-Use the sidebar on desktop or the navigation button on a phone. The app follows
-your system theme. You can choose light or dark in the navigation. A warning
-appears when activity is stale.
-Deployment scripts and a local smoke check are included. A fresh-account
-Cloudflare deployment check is still needed.
-See [PROGRESS.md](PROGRESS.md).
+text, author or date. If you upgraded from a version without search,
+[backfill the index](docs/operations.md#search-backfill) once.
+
+This is a work in progress. The file API, approvals, secrets proxy, web app,
+MCP server, SDK and CLI pass local tests. Nobody has yet recorded a deployment
+to a new Cloudflare account. [PROGRESS.md](PROGRESS.md) lists every check and
+known gap.
 
 ## Deploy your own
 
@@ -50,7 +46,7 @@ when your use fits the free allowance. See [Cloudflare's R2 setup guide](https:/
    **Settings → Remote notifications**.
 
 The [deployment guide](docs/deploy.md) covers terminal login, safe retries,
-and the opt-in smoke test. Fresh-account button deployment remains unverified.
+and the opt-in smoke test.
 
 ## What an agent can do
 
@@ -124,7 +120,6 @@ npx playwright install chromium
 npm run typecheck
 npm test
 npm run test:mcp
-npm run test:browser
 npm run build
 ```
 
@@ -133,7 +128,7 @@ check uses the real official client against a disposable local Worker. The build
 command bundles the Worker and checks it in local Miniflare. These commands do
 not deploy. Chromium may need
 system libraries on a fresh Linux machine.
-`npm run test:browser` runs the Chromium flows at 1280px and 390px in light and
+`npm run test:browser` runs only the Chromium flows, at 1280px and 390px in light and
 dark. The gallery goes in `test-results/owner-gallery/`. Recreate the
 [Phase 0 screenshots](docs/screenshots/phase0/) with `npm run screenshots`.
 Run `npm run screenshots:search` for the [Activity, agent and search gallery](docs/screenshots/phase1-search/).
