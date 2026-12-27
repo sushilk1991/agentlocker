@@ -94,7 +94,7 @@ it('compares any two of three agent edits and restores the first as an audited o
  await ui(page.locator('#file-history .deadline')).toHaveCount(0);
  await rows.nth(1).click();
  await ui(compare).toHaveValue(fixture.ids[0]);
- await ui(page.locator('#file-history .deadline')).toHaveText(/^Restorable until Dec \d+, \d+:\d\d [AP]M$/);
+ await ui(page.locator('#file-history .deadline')).toHaveText(/^Restorable until [A-Z][a-z]{2} \d+, \d+:\d\d [AP]M$/);
  await ui(page.locator('.line-diff .added mark').first()).toHaveText('north');
  await rows.nth(2).click();
  await ui(page.locator('[data-primary]:visible')).toHaveText('Restore this version');

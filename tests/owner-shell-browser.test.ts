@@ -10,14 +10,17 @@ import { submitDelete, submitWrite } from '../src/file-actions';
 import { submitProxy } from '../src/proxy';
 
 const origin = 'http://127.0.0.1:' + (Number(process.env.AL_TEST_PORT_BASE ?? 18765) + 2);
+// Every page has its own context, so one browser serves the whole file.
+let browser: Browser;
+beforeAll(async () => {browser = await chromium.launch({headless: true, args: ['--disable-features=MacAppCodeSignClone']});});
+afterAll(async () => {await browser?.close();});
 describe.each(browserMatrix)('Owner shell and screenshot gallery at $width px in $theme', ({width, theme}) => {
- let f: Awaited<ReturnType<typeof database>>, browser: Browser, page: Page;
+ let f: Awaited<ReturnType<typeof database>>, page: Page;
  let deletion: Awaited<ReturnType<typeof submitDelete>>;
  let errors: string[];
  beforeAll(async () => {
   f = await database(true, true, undefined, origin);
   await askEverywhere(f.db);
-  browser = await chromium.launch({headless: true, args: ['--disable-features=MacAppCodeSignClone']});
   const agent = await createAgent(f.context(), 'Coding assistant', 'Maintains project notes and drafts.');
   const token = await issueToken(f.context(), agent.id, 'Update project notes');
   const secret = await saveSecret(f.context(), {name: 'mail-service', value: 'disposable-gallery-key', hosts: ['api.example.com'], injection_header: 'Authorization', scheme: 'bearer'});
@@ -46,7 +49,7 @@ describe.each(browserMatrix)('Owner shell and screenshot gallery at $width px in
   try {expect(errors).toEqual([]); expect(await page.evaluate(() => (window as any).cspViolations)).toEqual([]);}
   finally {await page?.close();}
  });
- afterAll(async () => {await browser?.close(); await f?.runtime.dispose();});
+ afterAll(async () => {await f?.runtime.dispose();});
  async function login() {
   await page.goto(origin + '/approvals'); await page.getByLabel('Owner token', {exact: true}).fill(f.env.OWNER_TOKEN);
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();

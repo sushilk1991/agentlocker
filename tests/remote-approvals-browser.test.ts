@@ -11,8 +11,12 @@ import { key } from './approval-helpers';
 
 const origin = 'http://127.0.0.1:' + (Number(process.env.AL_TEST_PORT_BASE ?? 18765) + 8);
 const botToken = '123456789:disposable-telegram-token-canary-000', chat = '987654321', hook = 'https://hooks.example.com/approvals/disposable-path-canary';
+// Every page has its own context, so one browser serves the whole file.
+let browser: Browser;
+beforeAll(async () => {browser = await chromium.launch({headless: true, args: ['--disable-features=MacAppCodeSignClone']});});
+afterAll(async () => {await browser?.close();});
 describe.each(browserMatrix)('Remote approvals at $width px in $theme', ({width, theme}) => {
- let f: Awaited<ReturnType<typeof database>>, browser: Browser, page: Page, token: string, errors: string[];
+ let f: Awaited<ReturnType<typeof database>>, page: Page, token: string, errors: string[];
  let telegramStatus = 200;
  const sent: {url: string; body: any}[] = [];
  beforeAll(async () => {
@@ -21,7 +25,6 @@ describe.each(browserMatrix)('Remote approvals at $width px in $theme', ({width,
    return request.url.includes('telegram') ? RuntimeResponse.json({ok: telegramStatus === 200}, {status: telegramStatus}) : RuntimeResponse.json({ok: true});
   }, origin);
   await askEverywhere(f.db);
-  browser = await chromium.launch({headless: true, args: ['--disable-features=MacAppCodeSignClone']});
   const owner = f.context(), agent = await createAgent(owner, 'Release assistant');
   const secret = await saveSecret(owner, {name: 'mail-service', value: 'disposable-browser-key', hosts: ['api.example.com'], injection_header: 'Authorization', scheme: 'bearer'});
   await replaceGrants(owner, agent.id, 1, [{prefix: '/Projects/', read: true, write: true, delete: true}], [{secret_id: secret.id, read: true}]);
@@ -37,7 +40,7 @@ describe.each(browserMatrix)('Remote approvals at $width px in $theme', ({width,
  }
  beforeEach(open);
  afterEach(async () => {try {expect(errors).toEqual([]);} finally {await page?.close();}});
- afterAll(async () => {await browser?.close(); await f?.runtime.dispose();});
+ afterAll(async () => {await f?.runtime.dispose();});
 
  const agentCall = async (route: string, init: RequestInit) => {
   const response = await fetch(origin + '/api/v1/' + route, {...init, headers: {authorization: 'Bearer ' + token, 'idempotency-key': key(), ...init.headers}});

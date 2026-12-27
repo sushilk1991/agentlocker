@@ -1,17 +1,30 @@
-import { readFile, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Miniflare, type Request as RuntimeRequest, type Response as RuntimeResponse } from 'miniflare';
 import { build } from 'esbuild';
-import { unstable_splitSqlQuery } from 'wrangler';
 import type { Context, Env, Identity } from '../src/types';
+import { buildWeb } from './build-web';
 
-export async function applyMigration(db: D1Database, name: string) {
- const sql = await readFile(`migrations/${name}`, 'utf8');
- await db.batch(unstable_splitSqlQuery(sql).map(query => db.prepare(query)));
+// Wrangler splits the files exactly as a deployment does. Importing it is slow,
+// so the first test file in a run saves the result for the rest.
+async function migrationQueries(name: string): Promise<string[]> {
+ const saved = process.env.AL_TEST_RUN && join(process.env.AL_TEST_RUN, name + '.json');
+ if (saved && existsSync(saved)) return JSON.parse(await readFile(saved, 'utf8'));
+ const {unstable_splitSqlQuery} = await import('wrangler');
+ const queries = unstable_splitSqlQuery(await readFile(`migrations/${name}`, 'utf8'));
+ if (saved) await writeFile(saved, JSON.stringify(queries));
+ return queries;
+}
+export async function applyMigration(db: D1Database, ...names: string[]) {
+ const queries = (await Promise.all(names.map(migrationQueries))).flat();
+ await db.batch(queries.map(query => db.prepare(query)));
 }
 
 export async function database(migrate = true, worker = false, outbound?: (request: RuntimeRequest) => Promise<RuntimeResponse>, origin = 'https://locker.example.com') {
  const bindings = {OWNER_TOKEN: 'owner-canary-' + 'a'.repeat(64), LOCKER_ENCRYPTION_KEY: btoa('k'.repeat(32)),
   ENCRYPTION_KEY_VERSION: '1', PUBLIC_ORIGIN: origin, DEPLOYMENT_ID: 'test-deployment-id'};
+ if (worker) await buildWeb();
  const script = worker ? (await build({entryPoints: ['src/index.ts'], bundle: true, write: false, format: 'esm', platform: 'browser'})).outputFiles[0].text
   : 'export default { fetch() { return new Response("test"); } };';
  const runtime = new Miniflare({
@@ -27,9 +40,7 @@ export async function database(migrate = true, worker = false, outbound?: (reque
  const db = await runtime.getD1Database('DB') as unknown as D1Database;
  if (migrate) {
   // Use the actual SQL files, including their constraints, indexes, and triggers.
-  for (const name of (await readdir('migrations')).filter(x => x.endsWith('.sql')).sort()) {
-   await applyMigration(db, name);
-  }
+  await applyMigration(db, ...(await readdir('migrations')).filter(x => x.endsWith('.sql')).sort());
  }
  const env = {
   DB: db, FILES: await runtime.getR2Bucket('FILES') as unknown as R2Bucket, OWNER_TOKEN: 'owner-canary-' + 'a'.repeat(64),

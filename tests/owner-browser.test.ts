@@ -9,7 +9,11 @@ import { replaceGrants } from '../src/agents';
 import { agentGrants } from '../src/owner';
 import { saveSecret } from '../src/secrets';
 
-let f:Awaited<ReturnType<typeof database>>,browser:Browser,page:Page;
+let f:Awaited<ReturnType<typeof database>>,page:Page;
+// Every page has its own context, so one browser serves the whole file.
+let browser: Browser;
+beforeAll(async () => {browser = await chromium.launch({headless: true, args: ['--disable-features=MacAppCodeSignClone']});});
+afterAll(async () => {await browser?.close();});
 const origin='http://127.0.0.1:' + (Number(process.env.AL_TEST_PORT_BASE ?? 18765) + 0);
 async function loginReact() {
  await page.goto(origin+'/approvals'); await page.getByLabel('Owner token', {exact:true}).fill(f.env.OWNER_TOKEN);
@@ -23,9 +27,9 @@ async function signOutReact() {
 }
 
 describe.each(browserMatrix)('React owner approvals at $width px in $theme with real Worker, D1, R2', ({width, theme}) => {
- beforeAll(async () => {f=await database(true,true,undefined,origin);await askEverywhere(f.db);browser=await chromium.launch({headless:true,args:['--disable-features=MacAppCodeSignClone']});page=await browser.newPage({viewport:{width,height:900},colorScheme:theme});page.setDefaultTimeout(5000);});
+ beforeAll(async () => {f=await database(true,true,undefined,origin);await askEverywhere(f.db);page=await browser.newPage({viewport:{width,height:900},colorScheme:theme,reducedMotion:'reduce'});page.setDefaultTimeout(5000);});
  beforeEach(async () => {if (page.url().startsWith(origin)) await page.evaluate(() => localStorage.removeItem('locker-theme'));});
- afterAll(async () => {await browser?.close();await f?.runtime.dispose();});
+ afterAll(async () => {await page?.close();await f?.runtime.dispose();});
  it('sets up, keeps credentials in memory, persists only theme, navigates, and clears sign-out state', async () => {
   await f.db.prepare('UPDATE settings SET setup_complete=0').run();
   const errors: string[]=[];page.on('pageerror', error=>errors.push(error.message));

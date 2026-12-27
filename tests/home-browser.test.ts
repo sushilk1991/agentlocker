@@ -11,13 +11,16 @@ import { submitProxy } from '../src/proxy';
 import { bytes } from '../src/security';
 
 const origin = 'http://127.0.0.1:' + (Number(process.env.AL_TEST_PORT_BASE ?? 18765) + 9);
+// Every page has its own context, so one browser serves the whole file.
+let browser: Browser;
+beforeAll(async () => {browser = await chromium.launch({headless: true, args: ['--disable-features=MacAppCodeSignClone']});});
+afterAll(async () => {await browser?.close();});
 describe.each(browserMatrix)('Home at $width px in $theme', ({width, theme}) => {
- let f: Awaited<ReturnType<typeof database>>, agent: Awaited<ReturnType<typeof setupAgent>>, browser: Browser, page: Page, errors: string[];
+ let f: Awaited<ReturnType<typeof database>>, agent: Awaited<ReturnType<typeof setupAgent>>, page: Page, errors: string[];
  let sent = 0;
  beforeAll(async () => {
   f = await database(true, true, async () => {sent++; return RuntimeResponse.json({ok: true});}, origin);
   await askEverywhere(f.db); agent = await setupAgent(f);
-  browser = await chromium.launch({headless: true, args: ['--disable-features=MacAppCodeSignClone']});
  });
  beforeEach(async () => {
   sent = 0; errors = [];
@@ -28,7 +31,7 @@ describe.each(browserMatrix)('Home at $width px in $theme', ({width, theme}) => 
   await ui(page.locator('.home-hero')).toBeVisible();
  });
  afterEach(async () => {try {expect(errors).toEqual([]);} finally {await page?.close();}});
- afterAll(async () => {await browser?.close(); await f?.runtime.dispose();});
+ afterAll(async () => {await f?.runtime.dispose();});
  const card = () => page.getByRole('region', {name: 'Waiting for you'});
  const approve = () => card().getByRole('button', {name: /^(Hold to approve|Keep holding)$/});
  const ask = (body = 'hello') => submitProxy(agent.c, requestFor(agent.secret, {body_text: body}), key());

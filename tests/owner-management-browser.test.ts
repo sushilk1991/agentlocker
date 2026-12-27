@@ -12,11 +12,15 @@ import { saveSecret } from '../src/secrets';
 import { share } from '../src/access';
 
 const origin = 'http://127.0.0.1:' + (Number(process.env.AL_TEST_PORT_BASE ?? 18765) + 1);
+// Every page has its own context, so one browser serves the whole file.
+let browser: Browser;
+beforeAll(async () => {browser = await chromium.launch({headless: true, args: ['--disable-features=MacAppCodeSignClone']});});
+afterAll(async () => {await browser?.close();});
 describe.each(browserMatrix)('React owner management at $width px in $theme with real Worker, D1, R2', ({width, theme}) => {
- let f: Awaited<ReturnType<typeof database>>, browser: Browser, page: Page;
- beforeAll(async () => {f = await database(true, true, undefined, origin); browser = await chromium.launch({headless: true, args: ['--disable-features=MacAppCodeSignClone']}); page = await browser.newPage({viewport: {width, height: 900}, colorScheme: theme}); page.setDefaultTimeout(5000);});
+ let f: Awaited<ReturnType<typeof database>>, page: Page;
+ beforeAll(async () => {f = await database(true, true, undefined, origin); page = await browser.newPage({viewport: {width, height: 900}, colorScheme: theme, reducedMotion: 'reduce'}); page.setDefaultTimeout(5000);});
  beforeEach(async () => {if (page.url().startsWith(origin)) await page.evaluate(() => localStorage.removeItem('locker-theme'));});
- afterAll(async () => {await browser?.close(); await f?.runtime.dispose();});
+ afterAll(async () => {await page?.close(); await f?.runtime.dispose();});
  async function login(route: string) {
   await page.goto(origin + route); await page.getByLabel('Owner token', {exact: true}).fill(f.env.OWNER_TOKEN); await page.getByRole('button', {name: 'Sign in', exact: true}).click();
  }
