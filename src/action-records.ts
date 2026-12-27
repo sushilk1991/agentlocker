@@ -54,7 +54,7 @@ export async function verifyAction(c: Context,a: Row) {
   normalized.body_hash=await sha(unbase64(normalized.body_base64));
   assert(canonical(normalized)===canonical(input.request),'action_integrity_error',503);
  } else if(a.operation.startsWith('file.')) {
-  const f=await current(c,a.target), expected=input.expected_revision??input.revision??null;
+  const f=await current(c,a.target), expected=a.operation==='file.read'?input.revision:input.expected_revision;
   assert((f?.current_revision_id??null)===expected && expected===a.target_revision,'revision_conflict',409);
   if(input.file_id)assert(f?.id===input.file_id,'revision_conflict',409);
   if(input.previous_hash!==undefined) assert(f?.hash===input.previous_hash && f?.length===input.previous_length,'content_integrity_error',503);

@@ -70,6 +70,18 @@ describe('search excerpt trimming', () => {
 });
 
 describe('owner file and key mutation retries', () => {
+ it('starts a fresh restore only after a definitive failure', async () => {
+  const api = new OwnerApi('disposable-test-token', () => {});
+  for (const status of ['invalidated','failed','denied','expired','unknown','pending','ready','executing']) {
+   const fetcher = vi.fn().mockResolvedValueOnce(Response.json({status})).mockResolvedValueOnce(Response.json({status:'succeeded'}));
+   vi.stubGlobal('fetch', fetcher);
+   await expect(api.restore('source','current')).rejects.toThrow(status);
+   await api.restore('source','current');
+   const [first, retry] = fetcher.mock.calls.map(([,init]) => init.headers['idempotency-key']);
+   expect(retry === first, status).toBe(['unknown','pending','ready','executing'].includes(status));
+  }
+  api.dispose();
+ });
  it('retains exact binary bytes, revision headers, and the retry key after an uncertain upload', async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(Response.json({id:'action',status:'unknown',request_id:'uncertain-send'}))
    .mockResolvedValue(Response.json({id:'action',status:'succeeded',result_revision:'new-revision'}));

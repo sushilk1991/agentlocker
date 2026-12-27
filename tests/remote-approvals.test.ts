@@ -11,7 +11,7 @@ import { bytes, open, sha, visibleText } from '../src/security';
 import { glazeFor, keyCut } from '../src/pass';
 import { reveal } from '../web/src/lib/review-diff';
 import { askEverywhere, database } from './helpers';
-import { CANARY, key, requestFor, setupAgent, writeFile } from './approval-helpers';
+import { approve, CANARY, key, requestFor, setupAgent, writeFile } from './approval-helpers';
 
 const origin = 'https://locker.example.com';
 const webhook = 'https://hooks.example.com/services/webhook-path-canary?key=webhook-query-canary';
@@ -248,6 +248,20 @@ describe('opening a link', () => {
 });
 
 describe('deciding with a link', () => {
+ it('reviews and approves new files in the owner app and by phone link', async ({onTestFinished}) => {
+  await f.db.prepare("INSERT INTO approval_rules VALUES('ask-create','file.write','/mine/create/',NULL,1,0)").run();
+  onTestFinished(async () => {await f.db.prepare("DELETE FROM approval_rules WHERE id='ask-create'").run();});
+  const create = () => submitWrite(agent.c, '/mine/create/' + key(), bytes('first version'), 'text/plain', null, key());
+  const web = await create();
+  await approve(f, web);
+  await sweepActions(f.context());
+  expect(await stateOf(web.approval_id!)).toEqual({status: 'succeeded', state: 'approved'});
+  const phone = await create(), page = await call(await linkFor(phone));
+  expect(page.status).toBe(200);
+  const button = buttons(await page.text()).approve;
+  expect((await post(button.url, button.digest)).status).toBe(200);
+  expect(await stateOf(phone.approval_id!)).toEqual({status: 'succeeded', state: 'approved'});
+ });
  it('approves exactly once, runs once, and names the channel in the audit log', async () => {
   const action = await ask('delete'), url = await linkFor(action), page = buttons(await (await call(url)).text());
   const response = await post(page.approve.url, page.approve.digest);

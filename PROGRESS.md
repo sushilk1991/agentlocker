@@ -347,3 +347,10 @@
 - Checks, all on the final source: `npm run typecheck`, `npm run build` and `git diff --check` passed. Every test passed: **665/665 in 38 files**, of which **173 in 6 files** run in a real browser. `npm run test:mcp` passed **5/5 groups**. `npm run test:smoke -- --local` passed **16/16**. The app entry is 119.71 kB gzipped.
 - The suite ran as four groups of files at once, not as one `npm test`. Do not run a build or `npm run test:mcp` beside the browser tests. Both empty `dist-web`, and one Home test failed that way before the final run.
 - Open: no message has been sent through a real Telegram bot, ntfy topic or webhook. No physical phone has been used. Cursor has not been run. No push or deployment.
+
+## File saves and approvals (27 Dec 2026)
+
+- The minute sweep gives direct writes 60 seconds to finish uploading. Approved actions remain eligible immediately.
+- Review now checks that a new path has no current revision. Owners can approve the first version on Home or by phone link.
+- Retrying a save, undo or restore uses a fresh key after `invalidated`, `failed`, `denied` or `expired`. Unknown and unfinished actions keep their key.
+- All three regression tests failed before the fixes and passed afterward. Typecheck, build, diff checks, all five MCP groups and all 16 local smoke checks passed. Headless Chromium verified both approval paths and read back the saved bytes. The phone check used a 390 px viewport and a simulated webhook. No physical device or live delivery was tested.

@@ -25,6 +25,19 @@ async function expire(id:string) {
 describe('durable exact approvals and execution with real D1/R2',()=>{
  beforeAll(async()=>{f=await database(); await askEverywhere(f.db);});
  afterAll(async()=>{await f?.runtime.dispose();});
+ it('leaves a direct write alone when the sweep runs during upload',async()=>{
+  const c=f.context(), path='/mine/'+key();
+  c.env={...f.env,FILES:{
+   get:f.env.FILES.get.bind(f.env.FILES),
+   put:async(name:string,data:Uint8Array)=>{
+    await sweepActions(f.context());
+    return f.env.FILES.put(name,data);
+   },
+  } as R2Bucket};
+  const saved=await submitWrite(c,path,bytes('new'),'text/plain',null,key());
+  expect(saved.status).toBe('succeeded');
+  expect((await readFile(f.context(),path)).data).toEqual(bytes('new'));
+ });
  it('requires an exact digest and separates approval from execution and polling',async()=>{
   const {c}=await setupAgent(f,false),p='/mine/'+key(), first=await writeFile(f,p);
   const pending=await submitDelete(c,p,first.result_revision!,key());

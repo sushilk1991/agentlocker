@@ -268,7 +268,7 @@ export async function sweepActions(c: Context,fetcher: typeof fetch=fetch) {
  // again. A late completion cannot pass its conditional final write.
  const abandoned=await all(c,`SELECT * FROM actions WHERE status='executing' AND updated_at<=${NOW}-60000 ORDER BY updated_at LIMIT 20`);
  for(const a of abandoned)await finishAttempt(await actionActor(c,a),a,a.operation==='proxy.request'?'unknown':'failed','execution_interrupted').catch(()=>{});
- const candidates=await all(c,`SELECT id FROM actions WHERE status IN('pending','ready') ORDER BY created_at LIMIT 100`);
+ const candidates=await all(c,`SELECT id FROM actions WHERE status='pending' OR (status='ready' AND (approval_id IS NOT NULL OR created_at<=${NOW}-60000)) ORDER BY created_at LIMIT 100`);
  let executed=0;
  for(const item of candidates) {
   const a=await refreshAction(c,item.id);
