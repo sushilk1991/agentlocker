@@ -33,6 +33,10 @@ Set `AL_TEST_PORT_BASE` for isolated browser, client, MCP and smoke test ports i
 parallel checkouts. Reserve the base through base + 9. The Phase 1 gallery
 uses loopback port 8933. Run `npm run screenshots:search` separately.
 
+`tests/round-trips.test.ts` limits how many D1 calls each common request makes.
+Calls made one after another are most of a request's time on Cloudflare. If a
+budget fails, put the new read in a batch with an existing one.
+
 Tests use production SQL migrations and disposable credentials. They dispose
 their runtimes and stop child servers. Keep Vitest `fileParallelism: false`.
 For a test that fails only with a local workerd socket error (`fetch failed`,
@@ -168,7 +172,7 @@ Run `npm run screenshots:showcase -- <folder>` to capture every main screen and
 the phone approval page with sample agents, at 1440 and 390 pixels in both
 themes. Without a folder it writes to the ignored `test-results/showcase`.
 
-Browser tests build production assets once before using real Miniflare static
-assets, D1, and R2. All owner screens run at 1280 and 390 pixels. Checks cover complete approval
+The first test file that serves the web app builds it, once per run. Other tests
+skip the build. Browser tests use real Miniflare static assets, D1, and R2. All owner screens run at 1280 and 390 pixels. Checks cover complete approval
 review, task tokens, grant expiry and conflicts, file versions and restore, key
 containment, audit filters and exports, settings conflicts, and sign-out clearing.

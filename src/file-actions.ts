@@ -1,13 +1,13 @@
 import { invalidateStatements } from './agents';
-import { accessPredicate, authorize, authorizeList } from './access';
-import { active, requireOwner, requiresReview } from './auth';
+import { accessPredicate, authorize } from './access';
+import { requireOwner, reviewCovers, reviewRules } from './auth';
 import { audit, auditStatement } from './audit';
 import { indexStatements, passages } from './search-index';
 import { fileBytes } from './files';
 import { notifyApproval } from './notifications';
 import { changedOne, storageError } from './file-transaction';
 import { canonical, open, path, seal, sha } from './security';
-import { assert, Context, LIMITS, LockerError, NOW, one, opaqueId, Row, settings, statement } from './types';
+import { assert, Context, LIMITS, LockerError, NOW, one, opaqueId, Row, statement } from './types';
 
 export const DAY = 86400000;
 interface FileInput {
@@ -29,16 +29,6 @@ function summary(a: Row) {
  return {id: a.id as string, approval_id: a.approval_id as string | null, status: a.status as string,
   expires_at: a.expires_at as number, result_revision: a.result_revision as string | null,
   ...(a.result_metadata ? {result: JSON.parse(a.result_metadata)} : {}), ...(a.error_code ? {error_code: a.error_code} : {})};
-}
-export async function fileAction(c: Context, id: string) {
- await active(c);
- const a = await one(c, 'SELECT * FROM actions WHERE id=?', id);
- assert(a && (c.actor.kind === 'owner' || a.agent_id === c.actor.agentId), 'not_found_or_not_allowed', 404);
- assert(['file.write','file.delete','file.restore','file.read','files.list'].includes(a.operation), 'not_found_or_not_allowed', 404);
- if (a.operation==='files.list') await authorizeList(c,a.target);
- else await authorize(c,a.operation==='file.delete'?'delete':a.operation==='file.read'?'read':'write',a.target);
- await audit(c, 'action.get', a.target, 'allow', 'read', {actionId: a.id});
- return summary(a);
 }
 async function replay(c: Context, key: string, digest: string) {
  const found = await one(c, `SELECT k.input_digest,a.* FROM idempotency_keys k JOIN actions a ON a.id=k.action_id
@@ -84,8 +74,13 @@ export async function submitRestore(c: Context, source: string, expected: string
 async function submit(c: Context, base: FileInput, key: string, data?: Uint8Array) {
  const submissionDigest = await submissionHash(base), old = await replay(c, key, submissionDigest);
  if (old) return old;
- const s = await settings(c); assert(!s.maintenance && s.setup_complete, 'maintenance', 503);
- const f = await one(c, `SELECT f.*,r.hash,r.length FROM files f LEFT JOIN file_revisions r ON r.id=f.current_revision_id WHERE f.path=?`, base.path);
+ const replacing = base.operation === 'file.write' && base.expected_revision !== null;
+ const [{results:[s]}, {results:[f]}, {results:rules}] = await c.env.DB.batch<Row>([
+  statement(c, 'SELECT * FROM settings WHERE id=1'),
+  statement(c, `SELECT f.*,r.hash,r.length FROM files f LEFT JOIN file_revisions r ON r.id=f.current_revision_id WHERE f.path=?`, base.path),
+  reviewRules(c, base.operation, ...(replacing ? ['file.replace'] : [])),
+ ]);
+ assert(s, 'not_configured', 503); assert(!s.maintenance && s.setup_complete, 'maintenance', 503);
  if (c.actor.kind==='agent' && base.expected_revision!==null) assert(f?.current_revision_id && !f.deleted_at,'not_found',404);
  assert((f?.current_revision_id ?? null) === base.expected_revision, 'revision_conflict', 409);
  if (base.operation !== 'file.restore') assert(!f?.deleted_at, 'not_found', 404);
@@ -94,8 +89,7 @@ async function submit(c: Context, base: FileInput, key: string, data?: Uint8Arra
  const input: FileInput = {...base, ...(f ? {file_id:f.id} : {}), ...(revision ? {revision} : {}), previous_hash: f?.hash, previous_length: f?.length};
  const digest = await sha(canonical({input, config_version: s.config_version, agent_id: c.actor.agentId ?? null, token_id: c.actor.tokenId ?? null}));
  const encrypted = await seal(c.env, 'action.input', id, 1, canonical(input));
- const gated = await requiresReview(c, base.operation, base.path) ||
-  (base.operation === 'file.write' && base.expected_revision !== null && await requiresReview(c, 'file.replace', base.path));
+ const gated = c.actor.kind === 'agent' && reviewCovers(rules, base.path);
  const approval = gated ? opaqueId() : null;
  const reservation = revision ? [
   statement(c, `INSERT OR IGNORE INTO files(id,path,created_at,modified_at) VALUES(?,?,${NOW},${NOW})`, opaqueId(), input.path),
@@ -157,7 +151,7 @@ async function submit(c: Context, base: FileInput, key: string, data?: Uint8Arra
 // Called by immediate safe writes and, in the approval chunk, the durable
 // executor. There is deliberately no agent HTTP endpoint that sets ready.
 export async function executeFileAction(c: Context, id: string, claimId?: string) {
- const a = await one(c, 'SELECT * FROM actions WHERE id=?', id);
+ const a = await one(c, 'SELECT a.*,(SELECT name FROM agents WHERE id=a.agent_id) AS agent_name FROM actions a WHERE id=?', id);
  assert(a && ['file.write','file.delete','file.restore'].includes(a.operation), 'not_found_or_not_allowed', 404);
  assert(c.actor.kind === 'owner' || a.agent_id === c.actor.agentId, 'not_found_or_not_allowed', 404);
  if (a.status !== (claimId ? 'executing' : 'ready') || (claimId && a.claim_id !== claimId)) return summary(a);
@@ -165,7 +159,7 @@ export async function executeFileAction(c: Context, id: string, claimId?: string
  const digest = await sha(canonical({input, config_version: a.config_version, agent_id: a.agent_id, token_id: a.token_id}));
  assert(digest === a.digest && input.path === a.target && input.operation === a.operation && input.expected_revision === a.target_revision, 'action_integrity_error', 503);
  const actor = a.agent_id ? {kind: 'agent' as const, agentId: a.agent_id, tokenId: a.token_id,
-  name: (await one(c, 'SELECT name FROM agents WHERE id=?', a.agent_id))?.name ?? 'Agent'} : {kind: 'owner' as const, name: 'Owner'};
+  name: a.agent_name ?? 'Agent'} : {kind: 'owner' as const, name: 'Owner'};
  const execution = {...c, actor};
  const permission = input.operation === 'file.delete' ? 'delete' : 'write';
  await authorize(execution, permission, input.path);
@@ -203,12 +197,12 @@ export async function executeFileAction(c: Context, id: string, claimId?: string
     ...(input.hash ? {hash: input.hash, length: input.length!} : {hash: input.previous_hash!, length: input.previous_length!}),
     ...(input.source_revision ? {source_revision: input.source_revision} : {}), original_request_id: a.request_id},
   }),
+  statement(c, 'SELECT * FROM actions WHERE id=?', id),
  ];
- try { await c.env.DB.batch(statements); }
+ try { return summary((await c.env.DB.batch<Row>(statements)).at(-1)!.results[0]); }
  catch (error) {
   const winner = await one(c, 'SELECT * FROM actions WHERE id=?', id);
   if (winner?.status === 'succeeded') return summary(winner);
   storageError(error);
  }
- return summary((await one(c, 'SELECT * FROM actions WHERE id=?', id))!);
 }

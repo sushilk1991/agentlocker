@@ -47,7 +47,7 @@ derived from it, so changing it stops every link already sent.
 
 ## Upgrades
 
-This checkout requires migrations 0001–0007 and schema version 7.
+This checkout requires migrations 0001–0008 and schema version 8.
 Migration 0005 preserves each nonempty folder grant and expiry as an allow.
 It renames the old table to `folder_grants_0004`. Configured lockers start
 with root review for deletes and overwrites. Keys start on only if a stored
@@ -57,6 +57,10 @@ Migration 0006 installs the search index. Plan a maintenance window. A schema
 5 Worker cannot serve schema 6.
 Migration 0007 adds notification channels and approval links. Both start empty.
 It changes no existing rows. A schema 6 Worker cannot serve schema 7.
+Migration 0008 adds up the stored bytes once and keeps the total in
+`storage_usage`. Triggers update it with every revision, so quota checks and the
+web app no longer scan the file history. It also drops an index that duplicated
+the unique path. It changes no file rows. A schema 7 Worker cannot serve schema 8.
 Do not roll back the Worker alone. Test a backup and matching restore before
 upgrading. The archived table is a migration snapshot and will go stale.
 No production upgrade or rollback drill is recorded yet.

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { database } from './helpers';
 import { listFiles, restore, visibleFile } from '../src/files';
+import { overview } from '../src/owner';
 import { submitWrite, submitDelete } from '../src/file-actions';
 import { bytes } from '../src/security';
 
@@ -160,30 +161,30 @@ describe('retention, quota, and storage failures', () => {
  });
 
  it('removes abandoned uploads only after terminal retention and keeps tombstones visible to owner', async () => {
-  const {cleanupFiles, storageUsage} = await import('../src/file-cleanup');
+  const {cleanupFiles} = await import('../src/file-cleanup');
   const first = await write('/expired-delete');
   const deletion = await submitDelete(f.context(), '/expired-delete', first.result_revision!, key());
   await f.db.prepare('UPDATE actions SET result_expires_at=1 WHERE id IN (?,?)').bind(first.id, deletion.id).run();
   await f.db.prepare('UPDATE file_revisions SET retain_until=1 WHERE id=?').bind(first.result_revision).run();
-  const before = await storageUsage(f.context());
+  const before = (await overview(f.context(), 0)).storage;
   await cleanupFiles(f.context());
-  expect((await storageUsage(f.context())).bytes).toBe(before.bytes - 4);
+  expect((await overview(f.context(), 0)).storage.bytes).toBe(before.bytes - 4);
   expect((await listFiles(f.context(), '/', 100, undefined, true)).files).toContainEqual(expect.objectContaining({path: '/expired-delete', deleted_at: expect.any(Number)}));
   await expect(restore(f.context(), first.result_revision!, first.result_revision)).rejects.toHaveProperty('code', 'not_found_or_not_allowed');
  });
 
  it('does not release a quota reservation if R2 deletion fails', async () => {
-  const {cleanupFiles, storageUsage} = await import('../src/file-cleanup');
+  const {cleanupFiles} = await import('../src/file-cleanup');
   const first = await write('/cleanup-failure');
   const deletion = await submitDelete(f.context(), '/cleanup-failure', first.result_revision!, key());
   await f.db.prepare('UPDATE actions SET result_expires_at=1 WHERE id IN (?,?)').bind(first.id, deletion.id).run();
   await f.db.prepare('UPDATE file_revisions SET retain_until=1 WHERE id=?').bind(first.result_revision).run();
-  const before = await storageUsage(f.context()), c = f.context();
+  const before = (await overview(f.context(), 0)).storage, c = f.context();
   c.env = {...c.env, FILES: {delete: async () => {throw new Error('test delete failure');}} as unknown as R2Bucket};
   await expect(cleanupFiles(c)).rejects.toThrow('test delete failure');
-  expect((await storageUsage(f.context())).bytes).toBe(before.bytes);
+  expect((await overview(f.context(), 0)).storage.bytes).toBe(before.bytes);
   await cleanupFiles(f.context());
-  expect((await storageUsage(f.context())).bytes).toBe(before.bytes - 4);
+  expect((await overview(f.context(), 0)).storage.bytes).toBe(before.bytes - 4);
  });
 });
 

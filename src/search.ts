@@ -1,10 +1,10 @@
-import { accessPredicate, authorizeList, ownerFileFlags } from './access';
+import { accessPredicate, authorizeWith, ownerFileFlags } from './access';
 import { audit } from './audit';
-import { active, requireOwner } from './auth';
+import { activeStatement, assertActive, requireOwner } from './auth';
 import { slots } from './search-index';
 import { fileMetadata, pageLimit } from './files';
 import { base64, bytes, canonical, open, path, seal, sha, unbase64 } from './security';
-import { all, assert, Context, one, settings } from './types';
+import { all, assert, Context, Row, statement } from './types';
 
 export interface SearchFilters {
  agent?: string; type?: string; change?: 'created'|'edited'; from?: number; to?: number;
@@ -46,12 +46,13 @@ export function highlight(sample:string) {
 }
 
 export async function searchFiles(c:Context,prefix:string,limit:number,cursor:string|undefined,q:string|undefined,filters:SearchFilters={}) {
- path(prefix,true);pageLimit(limit);await authorizeList(c,prefix);
+ path(prefix,true);pageLimit(limit);
+ const [[config]]=await authorizeWith(c,'list',prefix,[statement(c,'SELECT config_version FROM settings WHERE id=1')]);
+ assert(config,'not_configured',503);const version=config.config_version;
  const owner=c.actor.kind==='owner';
  if(q===undefined)requireOwner(c); // The owner's recent-files palette.
  const match=q===undefined ? null : searchTerms(q);
  const {agent,type,change,from,to}=searchFilters({...filters});
- const version=(await settings(c)).config_version;
  const identity=owner?'owner':'agent:'+c.actor.agentId;
  const scope=await sha(canonical({prefix,q,filters,version}));
  let rank=-1, modified=0, after='';
@@ -126,8 +127,9 @@ export async function searchFiles(c:Context,prefix:string,limit:number,cursor:st
   canonical({scope,rank:last.priority,modified:last.modified_at,after:last.path}))))) : null;
  const files=rows.slice(0,limit).map(row=>({...fileMetadata(row),created_at:row.created_at,...(match?highlight(row.sample):{})}));
  if(!owner) {
-  await active(c);
-  assert(await one(c,'SELECT 1 FROM settings WHERE id=1 AND config_version=?',version),'policy_changed',409);
+  const [credential,unchanged]=await c.env.DB.batch<Row>([activeStatement(c),
+   statement(c,'SELECT 1 FROM settings WHERE id=1 AND config_version=?',version)]);
+  assertActive(credential.results[0]);assert(unchanged.results.length,'policy_changed',409);
  }
  await audit(c,'files.search',prefix,'allow','listed');
  return {files,cursor:next};

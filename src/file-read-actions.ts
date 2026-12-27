@@ -1,5 +1,5 @@
-import { authorize, authorizeList, listNeedsReview } from './access';
-import { requiresReview } from './auth';
+import { authorizeWith, listReviewStatement } from './access';
+import { reviewCovers, reviewRules } from './auth';
 import { audit, auditStatement } from './audit';
 import { changedOne, storageError } from './file-transaction';
 import { searchFiles, searchFilters, searchTerms } from './search';
@@ -13,11 +13,10 @@ import { assert, Context, NOW, one, opaqueId, settings, statement } from './type
 // engine, just like writes, instead of releasing bytes before a decision.
 export async function gateFileRead(c: Context, operation: 'file.read' | 'files.list', target: string,
  key: string | null, parameters: Record<string, unknown> = {}) {
- if (operation === 'file.read') await authorize(c,'read',target);
- else await authorizeList(c,target);
+ const list = operation === 'files.list';
+ const [rules] = await authorizeWith(c,list?'list':'read',target,c.actor.kind==='owner'?[]:[list?listReviewStatement(c,target):reviewRules(c,operation)]);
  const auditOperation=operation==='files.list' && parameters.q!==undefined?'files.search':operation;
- const gated = operation === 'files.list' ? await listNeedsReview(c,target) : await requiresReview(c,operation,target);
- if (!gated) return null;
+ if (!rules || !(list ? rules.length : reviewCovers(rules,target))) return null;
  idempotencyKey(key!);
  const identity = `agent:${c.actor.agentId}`, submission = await sha(canonical({operation, target, parameters}));
  const replay = async () => {

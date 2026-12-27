@@ -5,7 +5,7 @@ import { ownerSession, setupOwner, listAgents, agentGrants, agentFiles, overview
 import { patchSettings, readPolicy, readSettings, replacePolicy } from './owner-config';
 import { readAudit, exportAudit } from './audit-query';
 import { createAgent, issueToken, replaceGrants, revokeToken, setAgentStatus } from './agents';
-import { authenticate, checkSchema, identity, rate, ready, requireOwner } from './auth';
+import { authenticate, identity, installed, mutationLimit, rate, ready, requestLimits, requireOwner } from './auth';
 import { auditDenial } from './audit';
 import { submitWrite, submitDelete, submitRestore, idempotencyKey } from './file-actions';
 import { actionResult, approvalContent, batchDecision, decideApproval, dispatchAction, getAction, listActions, listApprovals, ownerAction, reviewApproval, sweepActions, waitForAction } from './approvals';
@@ -19,7 +19,7 @@ import { cleanupFiles } from './file-cleanup';
 import { gateFileRead, requestFiles } from './file-read-actions';
 import { download, fileMetadata, pageLimit, readFile, retainedContent, revisions, visibleFile } from './files';
 import { bounded, path, sha, validateConfig } from './security';
-import { assert, Context, Env, json, LIMITS, LockerError, opaqueId, TERMINAL, one, settings } from './types';
+import { assert, Context, Env, json, LIMITS, LockerError, opaqueId, TERMINAL, one } from './types';
 
 function precondition(request: Request, create: boolean) {
  const match = request.headers.get('if-match'), none = request.headers.get('if-none-match');
@@ -68,8 +68,7 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
    operation='mcp.request';target='/mcp';query(url,[]);
    c.actor=await authenticate(c,request,false);
    await ready(c);
-   await rate(c,`token:${c.actor.tokenId}`,'file',120);
-   await rate(c,`agent:${c.actor.agentId}`,'file',240);
+   await rate(c,...requestLimits(c));
    return secureResponse(await handleMcp(c,request),c);
   }
   assert(url.pathname.startsWith('/api/v1/'), 'not_found', 404);
@@ -85,12 +84,10 @@ export async function handleRequest(request: Request, env: Env, ctx: ExecutionCo
   }
   // Settings remain available to the owner so maintenance can be turned off.
   if(owner && (route==='/settings'||route==='/notifications'||route.startsWith('/notifications/'))) {
-   await checkSchema(c);assert((await settings(c)).setup_complete,'setup_required',503);
+   await installed(c);
   } else await ready(c);
   if (c.actor.kind === 'agent') {
-   await rate(c, `token:${c.actor.tokenId}`, 'file', 120);
-   await rate(c, `agent:${c.actor.agentId}`, 'file', 240);
-   if (request.method !== 'GET') await rate(c, `agent:${c.actor.agentId}`, 'mutation', 20);
+   await rate(c, ...requestLimits(c), ...(request.method !== 'GET' ? [mutationLimit(c)] : []));
   }
   if(!owner && route==='/whoami' && request.method==='GET') {
    query(url,[]);operation='identity.read';response=json({request_id:c.requestId,...await identity(c)});

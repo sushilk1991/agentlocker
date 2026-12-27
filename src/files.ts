@@ -1,12 +1,13 @@
-import { all, assert, Context, LIMITS, NOW, one, Row } from './types';
-import { accessPredicate, authorize, authorizeList, ownerFileFlags } from './access';
+import { all, assert, Context, LIMITS, NOW, one, Row, statement } from './types';
+import { accessPredicate, authorize, authorizeWith, ownerFileFlags } from './access';
 import { active, requireOwner } from './auth';
 import { audit } from './audit';
 import { base64, bounded, canonical, open, path, seal, sha, unbase64 } from './security';
 export { submitRestore as restore } from './file-actions';
 
-export async function current(c: Context, p: string) {
- return one(c, `SELECT f.*,r.length,r.hash,r.media_type,r.object_key,r.agent_id,r.token_id,r.author_kind
+export const current = (c: Context, p: string) => currentStatement(c, p).first<Row>();
+export function currentStatement(c: Context, p: string) {
+ return statement(c, `SELECT f.*,r.length,r.hash,r.media_type,r.object_key,r.agent_id,r.token_id,r.author_kind
   FROM files f JOIN file_revisions r ON r.id=f.current_revision_id
   WHERE f.path=? AND f.deleted_at IS NULL AND r.uploaded=1`, p);
 }
@@ -16,8 +17,8 @@ export function fileMetadata(f: Row) {
   author_kind: f.author_kind, modified_at: f.modified_at, deleted_at: f.deleted_at ?? null};
 }
 export async function visibleFile(c: Context, p: string) {
- path(p); await authorize(c, 'read', p);
- const f = await current(c, p); assert(f, 'not_found', 404);
+ path(p); const [[f]] = await authorizeWith(c, 'read', p, [currentStatement(c, p)]);
+ assert(f, 'not_found', 404);
  await audit(c, 'file.metadata', p, 'allow', 'read', {metadata: {revision: f.current_revision_id, length: f.length, hash: f.hash}});
  return f;
 }
@@ -27,6 +28,10 @@ export async function visibleFile(c: Context, p: string) {
 export async function fileBytes(c: Context, revision: string, limit = LIMITS.file) {
  const r = await one(c, 'SELECT * FROM file_revisions WHERE id=? AND uploaded=1', revision);
  assert(r, 'content_unavailable', 503);
+ return revisionBytes(c, r, limit);
+}
+/** For callers that have already read the uploaded revision's row. */
+export async function revisionBytes(c: Context, r: Row, limit = LIMITS.file) {
  assert(r.length <= limit, 'too_large', 413, 'Use the authenticated HTTP content endpoint for files above 1 MiB.');
  const obj = await c.env.FILES.get(r.object_key); assert(obj, 'content_unavailable', 503);
  const data = await bounded(obj.body as ReadableStream<Uint8Array>, limit);
@@ -34,10 +39,10 @@ export async function fileBytes(c: Context, revision: string, limit = LIMITS.fil
  return {r, data};
 }
 export async function readFile(c: Context, p: string, limit = LIMITS.file) {
- path(p); await authorize(c, 'read', p);
- const f = await current(c, p); assert(f, 'not_found', 404);
+ path(p); const [[f]] = await authorizeWith(c, 'read', p, [currentStatement(c, p)]);
+ assert(f, 'not_found', 404);
  await audit(c, 'file.read', p, 'allow', 'intent', {metadata: {revision: f.current_revision_id}});
- const result = await fileBytes(c, f.current_revision_id, limit);
+ const result = await revisionBytes(c, {...f, id: f.current_revision_id}, limit);
  // A credential revoked during the R2 read must not receive its bytes.
  await authorize(c, 'read', p);
  await audit(c, 'file.read', p, 'allow', 'read', {metadata: {revision: result.r.id, length: result.r.length, hash: result.r.hash}});
@@ -53,10 +58,10 @@ export const pageLimit = (limit: number) => assert(Number.isInteger(limit) && li
 const identity = (c: Context) => c.actor.kind === 'owner' ? 'owner' : `agent:${c.actor.agentId}`;
 
 export async function listFiles(c: Context, prefix: string, limit = 50, cursor?: string, tombstones = false) {
- path(prefix, true); pageLimit(limit); await authorizeList(c,prefix);
+ path(prefix, true); pageLimit(limit);
  if (tombstones) requireOwner(c);
- const version = await one(c, 'SELECT config_version FROM settings WHERE id=1');
- let after = '';
+ const [[version]] = await authorizeWith(c, 'list', prefix, [statement(c, 'SELECT config_version FROM settings WHERE id=1')]);
+ let after = prefix as string;
  if (cursor) {
   try {
    assert(cursor.length <= 8192, 'invalid_cursor');
@@ -71,8 +76,9 @@ export async function listFiles(c: Context, prefix: string, limit = 50, cursor?:
  const rows = await all(c, `WITH q(agent) AS (SELECT ?) SELECT f.*,r.length,r.hash,r.media_type,r.agent_id,r.token_id,r.author_kind ${owner?ownerFileFlags:''}
   FROM files f LEFT JOIN file_revisions r ON r.id=f.current_revision_id
   CROSS JOIN q WHERE ${tombstones ? '(f.deleted_at IS NOT NULL OR r.uploaded=1)' : 'r.uploaded=1 AND f.deleted_at IS NULL'}
-  AND substr(f.path,1,length(?))=? AND f.path>? ${condition} ORDER BY f.path LIMIT ?`,
- c.actor.agentId, prefix, prefix, after, limit + 1);
+  AND f.path>? AND f.path<? ${condition} ORDER BY f.path LIMIT ?`,
+ // A prefix ends in '/', and '0' is the next byte, so this range is exactly the folder.
+ c.actor.agentId, after, prefix.slice(0, -1) + '0', limit + 1);
  const next = rows.length > limit ? base64(new TextEncoder().encode(JSON.stringify(await seal(c.env, 'files.cursor', identity(c), 1,
   canonical({prefix, after: rows[limit - 1].path, version: version?.config_version, tombstones}))))) : null;
  const files=rows.slice(0,limit).map(fileMetadata);

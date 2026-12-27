@@ -1,5 +1,5 @@
 import { actionInput } from './action-input';
-import { actionAccess, actionActor, actionScopeSQL, actionSummary, authoritySQL, verifyAction } from './action-records';
+import { actionAccess, actionActor, actionChanged, actionScopeSQL, actionSummary, authoritySQL, isStale, loadAction, staleActionSQL, verifyAction } from './action-records';
 import { accessPredicate, grantSummary } from './access';
 import { active, requireOwner, requireSecret } from './auth';
 import { audit, auditStatement } from './audit';
@@ -25,37 +25,44 @@ async function transition(c: Context,a: Row,status: 'expired'|'invalidated',code
   if(!String(error).includes('file_commit_conflict'))storageError(error);
  }
 }
-export async function refreshAction(c: Context,id: string) {
- let a=await one(c,'SELECT * FROM actions WHERE id=?',id); assert(a,'not_found_or_not_allowed',404);
- if(['pending','ready'].includes(a.status)) {
-  const check=await one(c,`SELECT expires_at<=${NOW} AS expired,(${authoritySQL}) AS valid FROM actions a WHERE id=?`,id);
-  if(check?.expired)await transition(c,a,'expired','approval_expired');
-  else if(!check?.valid)await transition(c,a,'invalidated','authority_changed');
-  a=(await one(c,'SELECT * FROM actions WHERE id=?',id))!;
- }
- return a;
+// Record an expiry or lost authority that nothing has written down yet.
+async function settle(c: Context,a: Row) {
+ if(!isStale(a))return a;
+ if(a.expired)await transition(c,a,'expired','approval_expired');
+ else await transition(c,a,'invalidated','authority_changed');
+ return (await loadAction(c,'a.id=?',a.id))!;
 }
-export async function getAction(c: Context,id: string) {
- const found=await one(c,'SELECT * FROM actions WHERE id=?',id); assert(found,'not_found_or_not_allowed',404);
+async function refreshAction(c: Context,id: string) {
+ const a=await loadAction(c,'a.id=?',id); assert(a,'not_found_or_not_allowed',404);
+ return settle(c,a);
+}
+async function readAction(c: Context,id: string) {
+ const found=await loadAction(c,'a.id=?',id); assert(found,'not_found_or_not_allowed',404);
  await actionAccess(c,found);
- const a=await refreshAction(c,id);
+ const a=await settle(c,found);
  await audit(c,'action.get',a.target,'allow','read',{actionId:id});
- const approval=a.approval_id?await one(c,'SELECT state,decided_at FROM approvals WHERE id=?',a.approval_id):null;
- const attempt=await one(c,'SELECT claimed_at,dispatch_started_at,completed_at,state,upstream_status FROM execution_attempts WHERE action_id=?',id);
- return {...actionSummary(a),approval,attempt};
+ const [approval,attempt]=await c.env.DB.batch<Row>([
+  statement(c,'SELECT state,decided_at FROM approvals WHERE id=?',a.approval_id),
+  statement(c,'SELECT claimed_at,dispatch_started_at,completed_at,state,upstream_status FROM execution_attempts WHERE action_id=?',id),
+ ]);
+ return {a,summary:{...actionSummary(a),approval:approval.results[0]??null,attempt:attempt.results[0]??null}};
 }
+export const getAction = async (c: Context,id: string) => (await readAction(c,id)).summary;
 export async function waitForAction(c: Context,action: Row,seconds=0,signal?: AbortSignal) {
  assert(Number.isInteger(seconds)&&seconds>=0&&seconds<=20,'invalid_wait');
  const end=Date.now()+seconds*1000;
+ let current=true;
  while(['pending','ready','executing'].includes(action.status)&&Date.now()<end&&!signal?.aborted) {
   await new Promise<void>(resolve=>{
    const done=()=>{clearTimeout(timer);signal?.removeEventListener('abort',done);resolve();};
    const timer=setTimeout(done,Math.min(500,end-Date.now()));
    signal?.addEventListener('abort',done,{once:true});
   });
-  if(!signal?.aborted)action=await getAction(c,action.id);
+  current=false;
+  if(!signal?.aborted&&await actionChanged(c,action)){action=await getAction(c,action.id);current=true;}
  }
- return action;
+ // Check access once more before answering, even when nothing changed.
+ return current||signal?.aborted?action:getAction(c,action.id);
 }
 export async function listActions(c: Context,limit=50,cursor?: string) {
  assert(c.actor.kind==='agent','forbidden',403);await active(c);pageLimit(limit);
@@ -89,7 +96,7 @@ export async function listActions(c: Context,limit=50,cursor?: string) {
 }
 export async function ownerAction(c: Context,id: string,params: URLSearchParams) {
  requireOwner(c);
- const summary=await getAction(c,id),a=(await one(c,'SELECT * FROM actions WHERE id=?',id))!;
+ const {a,summary}=await readAction(c,id);
  const filters=new URLSearchParams(params);filters.set('action_id',id);
  const events=await readAudit(c,filters);
  return {...summary,operation:a.operation,target:a.target,digest:a.digest,agent_id:a.agent_id,token_id:a.token_id,
@@ -106,8 +113,8 @@ export async function listApprovals(c: Context,state='pending',limit=50,after=0)
 }
 async function approvalAction(c: Context,id: string) {
  requireOwner(c);
- const p=await one(c,'SELECT action_id FROM approvals WHERE id=?',id); assert(p,'not_found',404);
- return refreshAction(c,p.action_id);
+ const a=await loadAction(c,'a.id=(SELECT action_id FROM approvals WHERE id=?)',id); assert(a,'not_found',404);
+ return settle(c,a);
 }
 async function verified(c: Context,a: Row) {
  try {return await verifyAction(c,a);}
@@ -121,18 +128,21 @@ async function verified(c: Context,a: Row) {
 export async function reviewApproval(c: Context,id: string) {
  const a=await approvalAction(c,id);
  const input=['pending','ready'].includes(a.status)?(await verified(c,a)).input:await actionInput(c,a);
- const agent=await one(c,'SELECT name,description FROM agents WHERE id=?',a.agent_id);
- const token=await one(c,'SELECT label,expires_at FROM agent_tokens WHERE id=?',a.token_id);
- const scope=a.agent_id?{...await grantSummary(await actionActor(c,a)),
-  secrets:await all(c,`SELECT g.secret_id,s.name,g.expires_at FROM secret_grants g JOIN secrets s ON s.id=g.secret_id WHERE g.agent_id=? AND s.enabled=1 AND (g.expires_at IS NULL OR g.expires_at>${NOW})`,a.agent_id)}:null;
+ const [{results:[agent=null]},{results:[token=null]},{results:secrets}]=await c.env.DB.batch<Row>([
+  statement(c,'SELECT name,description FROM agents WHERE id=?',a.agent_id),
+  statement(c,'SELECT label,expires_at FROM agent_tokens WHERE id=?',a.token_id),
+  statement(c,`SELECT g.secret_id,s.name,g.expires_at FROM secret_grants g JOIN secrets s ON s.id=g.secret_id WHERE g.agent_id=? AND s.enabled=1 AND (g.expires_at IS NULL OR g.expires_at>${NOW})`,a.agent_id),
+ ]);
+ const scope=a.agent_id?{...await grantSummary(await actionActor(c,a)),secrets}:null;
  await audit(c,'approval.review',a.target,'allow','read',{actionId:a.id,approvalId:id,metadata:{digest:a.digest}});
  return {...actionSummary(a),digest:a.digest,operation:a.operation,target:a.target,input,agent,token,scope,created_at:a.created_at,digest_context:{config_version:a.config_version,agent_id:a.agent_id,token_id:a.token_id}};
 }
 export async function approvalContent(c: Context,id: string) {
- const a=await approvalAction(c,id), {input}=await verified(c,a);
+ const a=await approvalAction(c,id), {input,content}=await verified(c,a);
  await audit(c,'approval.content',a.target,'allow','read',{actionId:a.id,approvalId:id});
  if(a.operation==='proxy.request')return new Response(unbase64(input.request.body_base64),{headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="request-body"'}});
  assert(a.operation.startsWith('file.'),'no_content',404);
+ if(content)return download(content.data,content.r);
  const revision=a.operation==='file.read'?input.revision:input.revision??input.expected_revision;
  assert(revision,'no_content',404); const {data,r}=await fileBytes(c,revision); return download(data,r);
 }
@@ -145,7 +155,7 @@ export async function decideApproval(c: Context,id: string,digest: string,decisi
  assert(a.status==='pending','decision_conflict',409); assert(a.digest===digest,'digest_conflict',409);
  await verified(c,a);
  try {
-  await c.env.DB.batch([
+  const committed=await c.env.DB.batch<Row>([
    ...guards,
    statement(c,`UPDATE actions AS a SET status=?,updated_at=${NOW},result_expires_at=CASE WHEN ?='deny' THEN ${NOW}+? ELSE NULL END
     WHERE id=? AND digest=? AND status='pending' AND expires_at>${NOW} AND ${authoritySQL}
@@ -154,14 +164,15 @@ export async function decideApproval(c: Context,id: string,digest: string,decisi
    statement(c,`UPDATE approvals SET state=?,decided_at=${NOW},decision_request_id=?,reason=?,batch_id=? WHERE id=? AND state='pending'`,decision==='approve'?'approved':'denied',c.requestId,reason,batchId,id),
    ...changedOne(c),
    auditStatement(c,'approval.decision',a.target,decision,decision==='approve'?'ready':'denied',{actionId:a.id,approvalId:id,batchId,metadata:{digest,decision_request_id:c.requestId}}),
+   statement(c,'SELECT * FROM actions WHERE id=?',a.id),
   ]);
+  return actionSummary(committed.at(-1)!.results[0]);
  } catch(error) {
   if(String(error).includes('file_commit_conflict')||String(error).includes('action_expired')) {
    await refreshAction(c,a.id); throw new LockerError('decision_conflict',409);
   }
   storageError(error);
  }
- return actionSummary((await one(c,'SELECT * FROM actions WHERE id=?',a.id))!);
 }
 export async function batchDecision(c: Context,members: {id:string;digest:string}[],decision: 'approve'|'deny',reason='') {
  requireOwner(c);
@@ -268,7 +279,7 @@ export async function sweepActions(c: Context,fetcher: typeof fetch=fetch) {
  // again. A late completion cannot pass its conditional final write.
  const abandoned=await all(c,`SELECT * FROM actions WHERE status='executing' AND updated_at<=${NOW}-60000 ORDER BY updated_at LIMIT 20`);
  for(const a of abandoned)await finishAttempt(await actionActor(c,a),a,a.operation==='proxy.request'?'unknown':'failed','execution_interrupted').catch(()=>{});
- const candidates=await all(c,`SELECT id FROM actions WHERE status='pending' OR (status='ready' AND (approval_id IS NOT NULL OR created_at<=${NOW}-60000)) ORDER BY created_at LIMIT 100`);
+ const candidates=await all(c,`SELECT a.id FROM actions a WHERE (a.status='pending' AND ${staleActionSQL}) OR (a.status='ready' AND (a.approval_id IS NOT NULL OR a.created_at<=${NOW}-60000)) ORDER BY a.created_at LIMIT 100`);
  let executed=0;
  for(const item of candidates) {
   const a=await refreshAction(c,item.id);
@@ -280,6 +291,7 @@ export async function sweepActions(c: Context,fetcher: typeof fetch=fetch) {
    AND (input_cipher IS NOT NULL OR input_nonce IS NOT NULL OR key_version IS NOT NULL OR result_cipher IS NOT NULL OR result_nonce IS NOT NULL OR result_key_version IS NOT NULL)
    ORDER BY result_expires_at,id LIMIT 100)`),
   statement(c,`DELETE FROM idempotency_keys WHERE rowid IN(SELECT rowid FROM idempotency_keys WHERE expires_at<=${NOW} LIMIT 100)`),
+  statement(c,`DELETE FROM rate_windows WHERE rowid IN(SELECT rowid FROM rate_windows WHERE expires_at<=${NOW} LIMIT 1000)`),
   statement(c,`DELETE FROM approval_links WHERE rowid IN(SELECT rowid FROM approval_links WHERE expires_at<=${NOW}-? LIMIT 100)`,DAY),
  ]);
 }

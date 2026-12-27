@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import { active, identity, rate } from './auth';
+import { active, identity, mutationLimit, rate } from './auth';
 import { auditDenial } from './audit';
 import { actionResult, getAction, waitForAction as waitFor } from './approvals';
 import { submitDelete, submitWrite } from './file-actions';
@@ -123,7 +123,7 @@ export async function callTool(c: Context, name: string, input: unknown, signal?
   operation=operations[name]??operation;
   if(parsed.data.path!==undefined)target=path(parsed.data.path);
   else if(parsed.data.prefix!==undefined)target=path(parsed.data.prefix,true);
-  if(tool.mutating)await rate(c,`agent:${c.actor.agentId}`,'mutation',20);
+  if(tool.mutating)await rate(c,mutationLimit(c));
   await active(c);
   const result=await tool.run(c,parsed.data,signal);
   const state=result.status;

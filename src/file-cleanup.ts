@@ -1,4 +1,4 @@
-import { audit, auditStatement } from './audit';
+import { auditStatement } from './audit';
 import { requireOwner } from './auth';
 import { all, assert, Context, NOW, settings, statement } from './types';
 
@@ -10,14 +10,6 @@ const eligible = (alias: string) => `${alias}.retain_until IS NOT NULL AND ${ali
  AND NOT EXISTS(SELECT 1 FROM actions a WHERE
   (a.id=${alias}.action_id AND (a.status IN('pending','ready','executing') OR COALESCE(a.result_expires_at,a.updated_at+86400000)>${NOW}))
   OR (a.result_revision=${alias}.id AND (a.status IN('pending','ready','executing') OR a.result_expires_at>${NOW})))`;
-
-export async function storageUsage(c: Context) {
- requireOwner(c);
- const s = await settings(c);
- const rows = await all(c, `SELECT COALESCE(SUM(length),0) AS bytes,COALESCE(SUM(CASE WHEN published_at IS NULL THEN length ELSE 0 END),0) AS staged_bytes FROM file_revisions`);
- await audit(c, 'files.usage', '/', 'allow', 'read');
- return {bytes:Number(rows[0].bytes),staged_bytes:Number(rows[0].staged_bytes), quota_bytes: s.quota_bytes, retention_ms: s.retention_ms};
-}
 
 export async function cleanupFiles(c: Context, limit = 50) {
  requireOwner(c); assert(Number.isInteger(limit) && limit >= 1 && limit <= 100, 'invalid_limit');

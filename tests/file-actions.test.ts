@@ -1,9 +1,9 @@
 import { askEverywhere } from './helpers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { authenticate } from '../src/auth';
-import { decideApproval, reviewApproval } from '../src/approvals';
+import { decideApproval, getAction, reviewApproval } from '../src/approvals';
 import { createAgent, issueToken, replaceGrants, revokeToken, setAgentStatus } from '../src/agents';
-import { executeFileAction, fileAction, submitDelete, submitWrite } from '../src/file-actions';
+import { executeFileAction, submitDelete, submitWrite } from '../src/file-actions';
 import { readFile, listFiles } from '../src/files';
 import { bytes, open } from '../src/security';
 import { bearer, database } from './helpers';
@@ -128,8 +128,8 @@ describe('file submissions and exact revision execution with real D1/R2', () => 
   const firstAgent = await agent(), first = await write('/agents/status');
   const deletion = await submitDelete(firstAgent.c, '/agents/status', first.result_revision!, key());
   const second = await agent();
-  await expect(fileAction(second.c, deletion.id)).rejects.toHaveProperty('code', 'not_found_or_not_allowed');
+  await expect(getAction(second.c, deletion.id)).rejects.toHaveProperty('code', 'not_found_or_not_allowed');
   await f.db.prepare('DELETE FROM access_rules WHERE agent_id=?').bind(firstAgent.a.id).run();
-  await expect(fileAction(firstAgent.c, deletion.id)).rejects.toHaveProperty('code', 'access_denied');
+  await expect(getAction(firstAgent.c, deletion.id)).rejects.toHaveProperty('code', 'access_denied');
  });
 });

@@ -126,7 +126,7 @@ export async function deliverApproval(c: Context, approvalId: string, fetcher: t
 export async function testChannel(c: Context, kind: string, key: string, fetcher: typeof fetch = fetch) {
  requireOwner(c); channelKind(kind); idempotencyKey(key);
  const channel = await one(c,'SELECT * FROM notification_channels WHERE kind=?',kind); assert(channel,'not_found',404);
- await rate(c,'owner','notification.test',10);
+ await rate(c,['owner','notification.test',10]);
  await audit(c,'notification.test',kind,'allow','intent',{metadata:{channel:kind}});
  const result = await send(c,channel,{title:'Agent Locker test',note:'Requests that need your approval will arrive here.',url:c.env.PUBLIC_ORIGIN+'/approvals',data:{type:'test'}},fetcher);
  await record(c,channel,kind,result,{},'notification.test');

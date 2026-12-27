@@ -85,23 +85,32 @@ function enforce(decision: Decision) {
  throw new LockerError('access_denied',403,'This path is not shared with this agent. Ask the owner to share it.',reason);
 }
 export async function authorize(c: Context, perm: Permission, target: string) {
- path(target,target?.endsWith('/'));
- if (c.actor.kind==='owner') return;
- enforce(verdict(await decide(c,target),perm));
+ await authorizeWith(c,perm,target,[]);
 }
 export async function authorizeList(c: Context, prefix: string) {
- path(prefix,true);
- if (c.actor.kind==='owner') return;
- enforce(verdict(await decide(c,prefix,true),'read'));
+ await authorizeWith(c,'list',prefix,[]);
+}
+// Send reads that depend on a permission with the check itself, in one round
+// trip. A denial throws before the caller can see any of their rows.
+export async function authorizeWith(c: Context, perm: Permission | 'list', target: string, reads: D1PreparedStatement[]): Promise<Row[][]> {
+ const list=perm==='list';
+ path(target,list || target?.endsWith('/'));
+ const owner=c.actor.kind==='owner', statements=owner ? reads : [decisionStatement(c,target,list),...reads];
+ if (!statements.length) return [];
+ const rows=(await c.env.DB.batch<Row>(statements)).map(r=>r.results);
+ if (owner) return rows;
+ const [decision]=rows.shift()!;
+ assert(decision,'storage_unavailable',503);
+ enforce(verdict(unpackAccess(decision),list?'read':perm));
+ return rows;
 }
 
 // A parent listing must respect review on any readable child folder.
-export async function listNeedsReview(c: Context, prefix: string) {
- if (c.actor.kind==='owner') return false;
- return !!await statement(c,`WITH q(agent,path) AS (SELECT ?,?)
+export function listReviewStatement(c: Context, prefix: string) {
+ return statement(c,`WITH q(agent,path) AS (SELECT ?,?)
   SELECT 1 FROM approval_rules p,q WHERE p.operation='files.list'
    AND (p.prefix IS NULL OR ${covers('p.prefix','q.path')}
-    OR (${covers('q.path','p.prefix')} AND ${listPredicate('q.agent','p.prefix')})) LIMIT 1`,c.actor.agentId,prefix).first();
+    OR (${covers('q.path','p.prefix')} AND ${listPredicate('q.agent','p.prefix')})) LIMIT 1`,c.actor.agentId,prefix);
 }
 export async function visibleGrants(c: Context) {
  const rows=await all(c,`WITH q(agent) AS (SELECT ?)

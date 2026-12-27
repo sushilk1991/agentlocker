@@ -82,7 +82,7 @@ export async function handleApprovalLink(c: Context, request: Request): Promise<
    LEFT JOIN agents g ON g.id=a.agent_id LEFT JOIN agent_tokens t ON t.id=a.token_id
    WHERE l.nonce_hash=? AND l.approval_id=? AND l.expires_at=?`,hash,link.approval,link.expires);
   assert(a,'invalid_link',404); target = a.target;
-  await rate(c,'link:'+hash,posting?'link.decision':'link.review',posting?10:60);
+  await rate(c,['link:'+hash,posting?'link.decision':'link.review',posting?10:60]);
   c.actor = {kind:'owner',name:`Owner (${channelNames[a.channel]} link)`};
   if (a.state!=='pending') {
    if (posting) await auditDenial(c,'approval.link',target,new LockerError('link_closed',409));

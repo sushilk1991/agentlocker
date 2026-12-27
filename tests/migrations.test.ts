@@ -44,7 +44,7 @@ describe('core D1 migrations', () => {
  it('fails closed for unsupported schema, incomplete setup, and maintenance', async () => {
   await f.db.prepare('UPDATE schema_version SET version=999').run();
   await expect(ready(f.context())).rejects.toMatchObject({code: 'schema_unavailable', status: 503});
-  await f.db.prepare('UPDATE schema_version SET version=7').run();
+  await f.db.prepare('UPDATE schema_version SET version=8').run();
   await f.db.prepare('UPDATE settings SET setup_complete=0 WHERE id=1').run();
   await expect(ready(f.context())).rejects.toHaveProperty('code', 'setup_required');
   await f.db.prepare('UPDATE settings SET setup_complete=1,maintenance=1 WHERE id=1').run();
@@ -76,6 +76,7 @@ describe('upgrade from the existing initial migration', () => {
   await applyMigration(f.db, '0005_access_rules.sql');
   await applyMigration(f.db, '0006_search.sql');
   await applyMigration(f.db, '0007_remote_approvals.sql');
+  await applyMigration(f.db, '0008_storage_usage.sql');
   await expect(checkSchema(f.context())).resolves.toBeUndefined();
   expect(await f.db.prepare('SELECT token_hash,revoked_at FROM agent_tokens').first()).toEqual({token_hash: 'b'.repeat(64), revoked_at: 500});
   expect(await f.db.prepare('SELECT resource FROM access_rules').first('resource')).toBe('/old/');
@@ -98,9 +99,11 @@ describe('file storage schema upgrade', () => {
   await applyMigration(f.db, '0005_access_rules.sql');
   await applyMigration(f.db, '0006_search.sql');
   await applyMigration(f.db, '0007_remote_approvals.sql');
+  await applyMigration(f.db, '0008_storage_usage.sql');
   await expect(checkSchema(f.context())).resolves.toBeUndefined();
   const {results} = await f.db.prepare('SELECT hash,length,published_at FROM file_revisions ORDER BY id').all();
   expect(results).toEqual([{hash: 'original-hash', length: 7, published_at: 0}, {hash: 'original-hash', length: 7, published_at: 0}]);
+  expect(await f.db.prepare('SELECT bytes,staged_bytes FROM storage_usage').first()).toEqual({bytes: 14, staged_bytes: 0});
   expect(await f.db.prepare("SELECT current_revision_id FROM files WHERE id='old-file'").first('current_revision_id')).toBe('current');
  });
 });

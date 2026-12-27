@@ -1,6 +1,6 @@
 import { audit, auditStatement } from './audit';
 import { requireOwner } from './auth';
-import { fileBytes } from './files';
+import { revisionBytes } from './files';
 import { changedOne, storageError } from './file-transaction';
 import { pdfText } from './pdf';
 import { path } from './security';
@@ -36,7 +36,10 @@ export async function passages(data: Uint8Array, name: string, media: string) {
 // update. Never index a reservation, unapproved write or failed upload.
 export function indexStatements(c:Context, name:string, revision?:string, chunks:string[]=[]) {
  const doc = 'SELECT d.id FROM search_documents d JOIN files f ON f.id=d.file_id WHERE f.path=?';
- const remove = statement(c,`DELETE FROM file_fts WHERE rowid BETWEEN (${doc})*${slots} AND (${doc})*${slots}+${slots-1}`,name,name);
+ // A new file has no row yet. FTS5 reads a NULL bound as no bound and would walk
+ // the whole index, so point at an empty range instead.
+ const first = `COALESCE((${doc}),-1)*${slots}`;
+ const remove = statement(c,`DELETE FROM file_fts WHERE rowid BETWEEN ${first} AND ${first}+${slots-1}`,name,name);
  if(!revision) return [remove,statement(c,`DELETE FROM search_documents WHERE id=(${doc})`,name)];
  assert(chunks.length<slots,'too_large',413);
  const statements=[remove,
@@ -58,9 +61,9 @@ export function indexStatements(c:Context, name:string, revision?:string, chunks
 export async function reindexFile(c:Context, target?:string) {
  requireOwner(c);
  if(target!==undefined) path(target);
- const row=await one(c,`SELECT f.path, f.current_revision_id AS revision FROM files f
+ const row=await one(c,`SELECT r.*,f.path FROM files f JOIN file_revisions r ON r.id=f.current_revision_id AND r.uploaded=1
   LEFT JOIN search_documents d ON d.file_id=f.id
-  WHERE f.deleted_at IS NULL AND f.current_revision_id IS NOT NULL AND
+  WHERE f.deleted_at IS NULL AND
   ${target===undefined ? 'd.indexed=0 ORDER BY d.id' : 'f.path=?'} LIMIT 1`,...(target===undefined?[]:[target]));
  if(!row) {
   assert(target===undefined,'not_found',404);
@@ -68,11 +71,11 @@ export async function reindexFile(c:Context, target?:string) {
   return {done:true};
  }
  await audit(c,'files.reindex',row.path,'allow','intent');
- const {r,data}=await fileBytes(c,row.revision);
- const chunks=await passages(data,row.path,r.media_type);
+ const {data}=await revisionBytes(c,row);
+ const chunks=await passages(data,row.path,row.media_type);
  try {
-  await c.env.DB.batch([...indexStatements(c,row.path,row.revision,chunks),
-   auditStatement(c,'files.reindex',row.path,'allow','indexed',{metadata:{revision:row.revision}})]);
+  await c.env.DB.batch([...indexStatements(c,row.path,row.id,chunks),
+   auditStatement(c,'files.reindex',row.path,'allow','indexed',{metadata:{revision:row.id}})]);
  } catch(error) {storageError(error);}
- return {done:false,path:row.path,revision:row.revision};
+ return {done:false,path:row.path as string,revision:row.id as string};
 }

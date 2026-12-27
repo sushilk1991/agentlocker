@@ -1,3 +1,4 @@
+import { invalidateStatements } from './agents';
 import { active, bump, requireKeys, requireOwner, requireSecret } from './auth';
 import { audit, auditStatement } from './audit';
 import { changedOne, storageError } from './file-transaction';
@@ -41,17 +42,11 @@ export async function saveSecret(c: Context, input: SecretInput, id?: string, ex
    ...changedOne(c),
    statement(c,'DELETE FROM secret_hosts WHERE secret_id=?',secretId),
    ...hosts.map(h=>statement(c,'INSERT INTO secret_hosts VALUES(?,?)',secretId,h)), bump(c),
-   ...invalidateSecretStatements(c),
+   ...invalidateStatements(c,'config_version!=(SELECT config_version FROM settings WHERE id=1)',[],'policy_changed'),
    auditStatement(c,'secret.save',secretId,'allow',old?'updated':'created',{metadata:{secret_id:secretId,version,secret_version:valueVersion}}),
   ]);
  } catch(error) {storageError(error);}
  return secretMetadata(c,(await one(c,'SELECT * FROM secrets WHERE id=?',secretId))!);
-}
-function invalidateSecretStatements(c: Context) {
- return [statement(c,`UPDATE actions SET status='invalidated',error_code='policy_changed',updated_at=${NOW},result_expires_at=${NOW}+86400000 WHERE status IN('pending','ready') AND config_version!=(SELECT config_version FROM settings WHERE id=1)`),
-  statement(c,`INSERT INTO audit_events(request_id,action_id,approval_id,actor_kind,actor_name,operation,target,decision,result,reason_code)
-   SELECT ?,a.id,p.id,'system','System','approval.invalidated',a.target,'deny','invalidated','policy_changed' FROM actions a JOIN approvals p ON p.action_id=a.id WHERE a.status='invalidated' AND p.state='pending'`,c.requestId),
-  statement(c,`UPDATE approvals SET state='invalidated',decided_at=${NOW},decision_request_id=? WHERE state='pending' AND action_id IN(SELECT id FROM actions WHERE status='invalidated')`,c.requestId)];
 }
 export async function disableSecret(c: Context,id: string,version: number) {
  requireOwner(c); await requireKeys(c); const s=await one(c,'SELECT * FROM secrets WHERE id=?',id); assert(s,'not_found',404);

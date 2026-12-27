@@ -3,9 +3,8 @@ import { checkSchema, requireOwner } from './auth';
 import { audit, auditStatement } from './audit';
 import { idempotencyKey } from './file-actions';
 import { changedOne } from './file-transaction';
-import { storageUsage } from './file-cleanup';
 import { canonical, path, sha } from './security';
-import { all, assert, Context, LockerError, NOW, one, statement } from './types';
+import { all, assert, Context, LockerError, NOW, one, Row, statement } from './types';
 
 const defaults = {approval_ttl:900000, quota_bytes:1073741824, retention_ms:604800000};
 export async function ownerSession(c: Context) {
@@ -49,10 +48,10 @@ export async function setupOwner(c: Context, input: typeof defaults, callerKey: 
 }
 export async function listAgents(c: Context) {
  requireOwner(c);
- const agents=await all(c,`SELECT id,name,description,status,version,created_at,revoked_at,
+ const [{results:agents},{results:tokens}]=await c.env.DB.batch<Row>([statement(c,`SELECT id,name,description,status,version,created_at,revoked_at,
   (SELECT timestamp FROM audit_events WHERE agent_id=agents.id ORDER BY id DESC LIMIT 1) AS last_seen
-  FROM agents ORDER BY created_at,id`);
- const tokens=await all(c,'SELECT id,agent_id,prefix,label,created_at,expires_at,revoked_at FROM agent_tokens ORDER BY created_at,id');
+  FROM agents ORDER BY created_at,id`),
+  statement(c,'SELECT id,agent_id,prefix,label,created_at,expires_at,revoked_at FROM agent_tokens ORDER BY created_at,id')]);
  await audit(c,'agents.list','/','allow','listed');
  return {agents:agents.map(a=>({...a,tokens:tokens.filter(t=>t.agent_id===a.id)}))};
 }
@@ -83,15 +82,16 @@ export async function agentGrants(c: Context,id: string) {
 }
 export async function overview(c: Context,cursor: number) {
  requireOwner(c); assert(Number.isSafeInteger(cursor)&&cursor>=0,'invalid_cursor');
- const [events,queue,storage,usage]=await Promise.all([
-  all(c,`SELECT * FROM audit_events WHERE id>? ORDER BY id DESC LIMIT 100`,cursor),
-  one(c,`SELECT COUNT(*) AS pending_count,MIN(created_at) AS oldest_pending_at FROM actions WHERE status='pending' AND expires_at>${NOW}`),
-  storageUsage(c),one(c,`SELECT COALESCE((SELECT MAX(id) FROM audit_events),0) AS last_event_id,
+ const [events,{results:[queue]},{results:[storage]},{results:[usage]},{results:pending}]=await c.env.DB.batch<Row>([
+  statement(c,'SELECT * FROM audit_events WHERE id>? ORDER BY id DESC LIMIT 100',cursor),
+  statement(c,`SELECT COUNT(*) AS pending_count,MIN(created_at) AS oldest_pending_at FROM actions WHERE status='pending' AND expires_at>${NOW}`),
+  statement(c,'SELECT u.bytes,u.staged_bytes,s.quota_bytes,s.retention_ms FROM storage_usage u JOIN settings s ON s.id=1'),
+  statement(c,`SELECT COALESCE((SELECT MAX(id) FROM audit_events),0) AS last_event_id,
    CAST(COALESCE((SELECT MAX(id) FROM audit_events),0)*COALESCE(AVG(size),0) AS INTEGER) AS estimated_bytes
    FROM (SELECT length(metadata)+length(target)+length(operation)+length(actor_name)+256 AS size FROM audit_events ORDER BY id DESC LIMIT 100)`),
+  statement(c,`SELECT id,status,updated_at FROM actions WHERE status IN('pending','ready','executing') ORDER BY id LIMIT 200`),
  ]);
- const pending=await all(c,`SELECT id,status,updated_at FROM actions WHERE status IN('pending','ready','executing') ORDER BY id LIMIT 200`);
  await audit(c,'owner.overview','/','allow','read');
- return {...queue,events,event_cursor:events[0]?.id??cursor,pending_version:await sha(canonical(pending)),storage,audit_storage:usage,
-  server_time:Date.now(),warnings:[...(Number(storage.bytes)>=storage.quota_bytes*.9?['File storage is almost full.']:[]),...(queue!.pending_count>=80?['The approval queue is almost full.']:[])]};
+ return {pending_count:queue.pending_count as number,oldest_pending_at:queue.oldest_pending_at as number|null,events:events.results,event_cursor:events.results[0]?.id??cursor,pending_version:await sha(canonical(pending)),storage,audit_storage:usage,
+  server_time:Date.now(),warnings:[...(storage.bytes>=storage.quota_bytes*.9?['File storage is almost full.']:[]),...(queue.pending_count>=80?['The approval queue is almost full.']:[])]};
 }

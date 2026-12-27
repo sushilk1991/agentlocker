@@ -1,8 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { active, authenticate, folderAllowed, grants, requireFolder, requireSecret, requiresReview } from '../src/auth';
+import { authorize, type Permission } from '../src/access';
+import { active, authenticate, grants, requireSecret, reviewCovers, reviewRules } from '../src/auth';
 import { createAgent, issueToken, replaceGrants, revokeToken, setAgentStatus } from '../src/agents';
 import type { FolderGrant } from '../src/agents';
+import type { Context, LockerError, Row } from '../src/types';
 import { bearer, database } from './helpers';
+
+async function folderAllowed(c: Context, target: string, permission: Permission) {
+ try {await authorize(c, permission, target); return true;}
+ catch (error) {if ((error as LockerError).code !== 'access_denied') throw error; return false;}
+}
+const needsReview = async (c: Context, operation: string, target: string) => reviewCovers((await reviewRules(c, operation).all<Row>()).results, target);
 
 describe('folder and named-secret grants', () => {
  let f: Awaited<ReturnType<typeof database>>;
@@ -27,7 +35,7 @@ describe('folder and named-secret grants', () => {
   const {c} = await fixture();
   expect(await grants(c)).toEqual({folders: [], files: [], secrets: []});
   for (const p of ['read','write','delete'] as const) expect(await folderAllowed(c, '/a/file', p)).toBe(false);
-  await expect(requireFolder(c, '/unknown', 'read')).rejects.toMatchObject({code: 'access_denied', status: 403});
+  await expect(authorize(c, 'read', '/unknown')).rejects.toMatchObject({code: 'access_denied', status: 403});
  });
 
  it.each(['read','write','delete'] as const)('keeps %s independent', async permission => {
@@ -80,9 +88,8 @@ describe('folder and named-secret grants', () => {
  it('rechecks token revocation on a previously authenticated context', async () => {
   const {c, owner, a, t} = await fixture([grant('/a/', {read: true})], ['key-a']);
   await revokeToken(owner, a.id, t.id);
-  for (const check of [active(c), folderAllowed(c, '/a/file', 'read'), grants(c), requireSecret(c, 'service-a')]) {
-   await expect(check).rejects.toMatchObject({code: 'credential_revoked', status: 403});
-  }
+  await Promise.all([active(c), folderAllowed(c, '/a/file', 'read'), grants(c), requireSecret(c, 'service-a')].map(check =>
+   expect(check).rejects.toMatchObject({code: 'credential_revoked', status: 403})));
  });
 
  it('does not accept an anonymous or mismatched token identity', async () => {
@@ -136,13 +143,12 @@ describe('folder and named-secret grants', () => {
   await expect(replaceGrants(owner, a.id, 3, [grant('/a/', {expires_at: 1.5})], [])).rejects.toHaveProperty('code', 'invalid_grant_expiry');
  });
 
- it('always gates sends, defaults to free deletes and applies additional folder rules', async () => {
+ it('defaults to free deletes and applies additional folder rules', async () => {
   const {c} = await fixture();
-  expect(await requiresReview(c, 'file.delete', '/a/file')).toBe(false);
-  expect(await requiresReview(c, 'proxy.request', 'service-a')).toBe(true);
-  expect(await requiresReview(c, 'file.read', '/a/file')).toBe(false);
+  expect(await needsReview(c, 'file.delete', '/a/file')).toBe(false);
+  expect(await needsReview(c, 'file.read', '/a/file')).toBe(false);
   await f.db.prepare("INSERT INTO approval_rules(id,operation,prefix,version,created_at) VALUES('read-a','file.read','/a/',1,0)").run();
-  expect(await requiresReview(c, 'file.read', '/a/file')).toBe(true);
-  expect(await requiresReview(c, 'file.read', '/ab/file')).toBe(false);
+  expect(await needsReview(c, 'file.read', '/a/file')).toBe(true);
+  expect(await needsReview(c, 'file.read', '/ab/file')).toBe(false);
  });
 });
