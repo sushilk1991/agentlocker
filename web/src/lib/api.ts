@@ -96,7 +96,7 @@ export class ApiError extends Error {
 }
 
 // One client per sign-in. Credentials, retry keys and request lifetimes never
-// enter browser storage or Query keys. Failed mutations retain their exact key.
+// enter browser storage or Query keys. Uncertain mutations retain their exact key.
 export class OwnerApi {
  private token: string;
  private controller = new AbortController();
@@ -135,8 +135,8 @@ export class OwnerApi {
   }
   const result = raw ? response : await response.json();
   this.controller.signal.throwIfAborted();
+  if (method !== 'GET' && (!options.action || ['succeeded', 'invalidated', 'failed', 'denied', 'expired'].includes(result.status))) this.mutationKeys.delete(signature);
   if (options.action && result.status !== 'succeeded') throw new Error(`Action ${result.id}: ${result.status}. Check its audit history before retrying. · Request ${result.request_id}`);
-  if (method !== 'GET') this.mutationKeys.delete(signature);
   return result as T;
  }
  session() { return this.request<Session>('session'); }
